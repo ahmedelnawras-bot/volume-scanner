@@ -327,7 +327,10 @@ def T(key, **kw):
     """One Telegram line from TXT (HTML-escaped), right-to-left, Latin words and numbers kept left-to-right."""
     tpl = _ltr(html.escape(TXT[key], quote=False))
     vals = {k: (v if k in RAW_KEYS else iso(html.escape(str(v), quote=False))) for k, v in kw.items()}
-    return RLM + tpl.format(**vals)
+    out = RLM + tpl.format(**vals)
+    # keep "a · b · c" and "🟢 +1.2%" in right-to-left order when the parts are numbers / Latin words
+    out = out.replace(" · ", f" {RLM}·{RLM} ")
+    return out
 
 
 # ---- message layout (Telegram HTML): bold title, quoted body, items "first part" bold + " · " between parts
