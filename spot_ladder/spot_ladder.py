@@ -412,6 +412,11 @@ def pfmt(x):
     return f"{x:,.{d}f}"
 
 
+def heavy(t):
+    """Digits as Unicode bold sans-serif digits (look heavier than normal bold in Telegram)."""
+    return "".join(chr(0x1D7EC + int(c)) if c.isdigit() else c for c in t)
+
+
 def qfmt(q):
     """Quantity: 0.00074 / 207 / 4,490,000 (no trailing zeros)."""
     t = f"{q:,.8f}".rstrip("0").rstrip(".")
@@ -1127,8 +1132,8 @@ class Bot:
         """'🟠 BTC now: 59,352$ · 🔴 -0.7% in 24h' - bold, price underlined."""
         last, _, chg = self.ex.ticker("BTC-USDT")
         dt, pt = dot_pct(100 * chg)
-        head = B(T("h_price", price=money(last))).replace(iso(money(last)), "<u>" + iso(money(last)) + "</u>")
-        return head + "\n" + T("h_chg", dot=dt, pct=pt) + "\n" + RLM + "━━━━━━━━━━━━━━"
+        head = B(T("h_price", price=heavy(money(last))))
+        return "<blockquote>" + head + "\n" + T("h_chg", dot=dt, pct=pt) + "</blockquote>\n" + RLM + "━━━━━━━━━━━━━━"
 
     def plan_line(self):
         """'base 2,600 | plan now X | below/above by Y%' - every message, right under the status line."""
@@ -1927,6 +1932,7 @@ def selftest():
     assert "مفعّل" in tg.status_line() and keyboard(False)["keyboard"][0][2]["text"] == BTN_ON_NOW
     assert [c for c, _ in TG.MENU] == ["status", "stop", "resume", "planb", "plana", "halt", "sellall"]
     assert pfmt(0.0000033439) == "0.000003344" and pfmt(59259.2) == "59,259" and pfmt(9.026) == "9.026"
+    assert heavy("59,442$") == "𝟱𝟵,𝟰𝟰𝟮$"
     assert dot_pct(-0.01) == ("⚪", "0.0%") and dot_pct(1.26)[1] == "+1.3%"
     assert len(keyboard(False)["keyboard"]) == 2 and len(keyboard(False)["keyboard"][0]) == 3
     assert keyboard(False)["keyboard"][1][0]["text"] == BTN_PLAN_B and keyboard(False, "B")["keyboard"][1][0]["text"] == BTN_PLAN_A
