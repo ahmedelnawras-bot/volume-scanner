@@ -125,6 +125,8 @@ TXT = {
     "plan_cancelled": "لم يتغيّر شيء، وما زالت الخطة النشطة {pname}.",
     "switch_broken": "⚠️ انقطع تحويل الخطة قبل اكتماله. لم تتغيّر الخطة النشطة. اختر التحويل من القائمة مرة أخرى إذا أردت.",
     "s_btc": "🟠 BTC الآن: {price} · {dot} {pct} خلال ٢٤ ساعة",
+    "h_price": "🟠 BTC   {price}",
+    "h_chg": "{dot} {pct} خلال آخر ٢٤ ساعة",
     "s_next": "📍 أقرب مستوى شراء: {level} ({pct})",
     "s_arm": "🎯 تُوضع أوامر الشراء عند {arm} ({pct})",
     "s_disarm": "↩️ تُلغى الأوامر المفتوحة إذا ارتفع BTC فوق {disarm}",
@@ -1125,7 +1127,8 @@ class Bot:
         """'🟠 BTC now: 59,352$ · 🔴 -0.7% in 24h' - bold, price underlined."""
         last, _, chg = self.ex.ticker("BTC-USDT")
         dt, pt = dot_pct(100 * chg)
-        return B(T("s_btc", price=money(last), dot=dt, pct=pt)).replace(iso(money(last)), "<u>" + iso(money(last)) + "</u>")
+        head = B(T("h_price", price=money(last))).replace(iso(money(last)), "<u>" + iso(money(last)) + "</u>")
+        return head + "\n" + T("h_chg", dot=dt, pct=pt) + "\n" + RLM + "━━━━━━━━━━━━━━"
 
     def plan_line(self):
         """'base 2,600 | plan now X | below/above by Y%' - every message, right under the status line."""
