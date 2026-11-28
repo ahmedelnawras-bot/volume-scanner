@@ -185,6 +185,9 @@ TXT = {
     "pb_plana": "↩️ Plan A",
     "pb_halt": "⏹ إيقاف وإلغاء",
     "pb_sell": "🛑 بيع الكل",
+    "disarm_failed": "🚨 ارتفع BTC فوق سعر الإلغاء، لكن تعذّر التأكد من إلغاء أمر الشراء عند {level}. يواصل البوت متابعته ويحاول الإلغاء كل دقيقة. راجع OKX.",
+    "confirm_expired": "⌛ انتهت صلاحية هذا التأكيد (٥ دقائق)، ولم يتغيّر شيء. اختر الأمر مرة أخرى إذا أردت.",
+    "alts_resume": "♻️ يستكمل البوت شراء العملات البديلة لمستوى {level} بعد انقطاع، دون تكرار ما اشتراه.",
     "base_line": "💼 الميزانية الأساسية {base} | حجم الخطة الآن {plan} | {diff}",
     "base_low": "💼 الميزانية الأساسية {base} | الرصيد أقل من الحد الأدنى للخطة ({min})",
     "diff_below": "أقل بـ {pct}",
@@ -568,19 +571,47 @@ class OKX:
         t = self._req("GET", "/api/v5/market/ticker", {"instId": inst})[0]
         return float(t.get("bidPx") or t["last"])
 
+    def post_order(self, inst, body, cl_id):
+        """Send an order once. If the answer is lost (timeout, retry hitting the duplicate client id),
+        ask OKX whether the order exists before calling it a failure - never a blind second order."""
+        if self.find(inst, cl_id) is not None:
+            return
+        try:
+            self._req("POST", "/api/v5/trade/order", body=body, signed=True)
+        except KeyProblem:
+            raise
+        except Exception as e:
+            time.sleep(1.0)
+            if self.find(inst, cl_id) is None:
+                raise
+            log(f"order {cl_id}: '{e}' but OKX has the order - continuing")
+
+    @staticmethod
+    def net_fill(inst, o, side):
+        """(qty, price) after fees: a buy fee is taken in the coin, a sell fee in USDT.
+        qty * price = USDT really paid (buy) or really received (sell)."""
+        q, avg = float(o.get("accFillSz") or 0), float(o.get("avgPx") or 0)
+        fee, fccy = float(o.get("fee") or 0), o.get("feeCcy", "")      # fee is negative
+        if q <= 0:
+            return 0.0, 0.0
+        if side == "buy" and fccy == inst.split("-")[0]:
+            qn = max(1e-12, q + fee)
+            return qn, q * avg / qn
+        if side == "sell" and fccy == inst.split("-")[1]:
+            return q, (q * avg + fee) / q
+        return q, avg
+
     def sell_ioc(self, inst, px, sz, cl_id):
-        """Sell at least at px (IOC). Returns (qty sold, avg price)."""
+        """Sell at least at px (IOC). Returns (qty sold, net price received)."""
         if not self.live:
             return sz, px
-        if self.find(inst, cl_id) is None:
-            self._req("POST", "/api/v5/trade/order", body={"instId": inst, "tdMode": "cash", "side": "sell",
-                                                             "ordType": "ioc", "px": fmt(px), "sz": fmt(sz),
-                                                             "clOrdId": cl_id}, signed=True)
+        self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "sell", "ordType": "ioc",
+                               "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
         for _ in range(10):
             time.sleep(0.7)
             o = self.find(inst, cl_id)
             if o and o.get("state") in ("filled", "canceled", "mmp_canceled"):
-                return float(o.get("accFillSz") or 0), float(o.get("avgPx") or 0)
+                return self.net_fill(inst, o, "sell")
         raise RuntimeError(f"{inst} sell {cl_id} state unknown - check OKX")
 
     def inst(self, inst):
@@ -653,10 +684,8 @@ class OKX:
         if not self.live:
             self.paper_limits.setdefault(cl_id, [inst, px, sz, "live", 0.0])
             return
-        if self.find(inst, cl_id) is None:
-            self._req("POST", "/api/v5/trade/order", body={"instId": inst, "tdMode": "cash", "side": "buy",
-                                                             "ordType": "limit", "px": fmt(px), "sz": fmt(sz),
-                                                             "clOrdId": cl_id}, signed=True)
+        self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "limit",
+                               "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
 
     def limit_state(self, inst, cl_id, last_px=None):
         """(state, filled_base, avg_px). state: live / partially_filled / filled / canceled / missing"""
@@ -670,7 +699,8 @@ class OKX:
         o = self.find(inst, cl_id)
         if not o:
             return "missing", 0.0, 0.0
-        return o.get("state"), float(o.get("accFillSz") or 0), float(o.get("avgPx") or 0)
+        q, avg = self.net_fill(inst, o, "buy")
+        return o.get("state"), q, avg
 
     def cancel(self, inst, cl_id):
         if not self.live:
@@ -688,15 +718,13 @@ class OKX:
     def buy_ioc(self, inst, px, sz, cl_id):
         if not self.live:
             return sz, px
-        if self.find(inst, cl_id) is None:
-            self._req("POST", "/api/v5/trade/order", body={"instId": inst, "tdMode": "cash", "side": "buy",
-                                                             "ordType": "ioc", "px": fmt(px), "sz": fmt(sz),
-                                                             "clOrdId": cl_id}, signed=True)
+        self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
+                               "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
         for _ in range(10):
             time.sleep(0.7)
             o = self.find(inst, cl_id)
             if o and o.get("state") in ("filled", "canceled", "mmp_canceled"):
-                return float(o.get("accFillSz") or 0), float(o.get("avgPx") or 0)
+                return self.net_fill(inst, o, "buy")
         raise RuntimeError(f"{inst} order {cl_id} state unknown - check OKX")
 
 
@@ -936,37 +964,44 @@ class Bot:
         w = sum(p for _, p in prices)
         return w / sum(p / x for x, p in prices) if prices else 0.0
 
+    def cancel_level(self, lv):
+        """Cancel one resting BTC limit, CONFIRMED by OKX, and record any (partial) fill.
+        False = could not confirm (the order may still be live): the caller must not place a new one."""
+        st, ex = self.st, self.ex
+        s = st.lv(lv)
+        state, q, avg = "unknown", 0.0, 0.0
+        for attempt in range(4):
+            try:
+                ex.cancel("BTC-USDT", s["btc_id"])
+                state, q, avg = ex.limit_state("BTC-USDT", s["btc_id"], None)
+            except KeyProblem:
+                raise
+            except Exception as e:
+                log(f"cancel check {lv}: {e}")
+                state = "unknown"
+            if state in ("canceled", "filled", "missing", "mmp_canceled"):
+                break
+            time.sleep(1.0 if ex.live else 0)
+        else:
+            return False
+        if state == "filled":
+            s["btc"] = "filled"
+        elif q > 0:
+            s["btc"] = "filled (partial)"
+        else:
+            s["btc"] = "waiting"
+        if q > 0:
+            s["btc_qty"], s["btc_cost"] = q, q * avg
+            st.add_fill("BTC", q, q * avg)
+        st.save()
+        return True
+
     def cancel_open(self):
         """Cancel every resting BTC limit and record any fill. Returns '' or the level that could not be confirmed."""
-        st, ex = self.st, self.ex
+        st = self.st
         for lv, pct in LEVELS:
-            s = st.lv(lv)
-            if s["btc"] not in ("placed", "placing"):
-                continue
-            ok = False
-            for attempt in range(4):
-                try:
-                    ex.cancel("BTC-USDT", s["btc_id"])
-                    state, q, avg = ex.limit_state("BTC-USDT", s["btc_id"], None)
-                except Exception as e:
-                    log(f"cancel check {lv}: {e}")
-                    state, q, avg = "unknown", 0.0, 0.0
-                if state in ("canceled", "filled", "missing", "mmp_canceled"):
-                    ok = True
-                    break
-                time.sleep(1.0 if ex.live else 0)
-            if not ok:
+            if st.lv(lv)["btc"] in ("placed", "placing") and not self.cancel_level(lv):
                 return money(self.px(lv))
-            if state == "filled":
-                s["btc"] = "filled"
-            elif q > 0:
-                s["btc"] = "filled (partial)"
-            else:
-                s["btc"] = "waiting"
-            if q > 0:
-                s["btc_qty"], s["btc_cost"] = q, q * avg
-                st.add_fill("BTC", q, q * avg)
-            st.save()
         st.d["armed"] = False
         st.save()
         return ""
@@ -1552,20 +1587,11 @@ class Bot:
             self.resize()
         # disarm above the cancel price
         if btc >= self.disarm_px():
-            for lv, pct in LEVELS:
-                s = st.lv(lv)
-                if s["btc"] != "placed":
-                    continue
-                ex.cancel("BTC-USDT", s["btc_id"])
-                state, q, avg = ex.limit_state("BTC-USDT", s["btc_id"], None)
-                if q > 0:
-                    s["btc"], s["btc_qty"], s["btc_cost"] = "filled (partial)", q, q * avg
-                    st.add_fill("BTC", q, q * avg)
-                else:
-                    s["btc"] = "waiting"
-                st.save()
-            st.d["armed"] = False
-            st.save()
+            bad = self.cancel_open()                    # each cancel confirmed by OKX
+            if bad:                                     # stay armed, try again next minute
+                self.once_alert("disarm_fail", T("disarm_failed", level=bad))
+                return
+            st.d["alerts"].pop("disarm_fail", None)
             self.tg.send(card(T("disarm_head", disarm=money(self.disarm_px()), price=money(btc)),
                               [T("disarm_body"), T("disarm_next", arm=money(self.arm_px()))]))
 
@@ -1583,12 +1609,9 @@ class Bot:
         lines = []
         for lv, a in grow:
             s = st.lv(lv)
-            ex.cancel("BTC-USDT", s["btc_id"])
-            state, q, avg = ex.limit_state("BTC-USDT", s["btc_id"], None)
-            if q > 0:                                   # it (partly) filled meanwhile: keep that, don't re-place
-                s["btc"], s["btc_qty"], s["btc_cost"] = ("filled" if state == "filled" else "filled (partial)"), q, q * avg
-                st.add_fill("BTC", q, q * avg)
-                st.save()
+            if not self.cancel_level(lv):               # not confirmed -> never a second order on top
+                continue
+            if s["btc"] != "waiting":                   # it (partly) filled meanwhile: keep that, don't re-place
                 continue
             sz = floor_to(a * BTC_W / self.px(lv), lot)
             s["resize_n"] = s.get("resize_n", 0) + 1
@@ -1636,12 +1659,8 @@ class Bot:
     def alt_step(self, lv, pct, btc=None):
         st = self.st
         s = st.lv(lv)
-        if s["alts"] == "in progress":
-            st.d["paused"] = True
-            st.save()
-            self.tg.send(card(T("broken_head", level=money(self.px(lv))), [T("broken_body")]))
-            return
-        need, frac = self.alt_need(lv, pct)
+        resuming = s["alts"] == "in progress"         # restart in the middle: same client ids -> OKX returns
+        need, frac = self.alt_need(lv, pct)           # the orders already sent, nothing is bought twice
         if st.d["spent"] + need > self.max_plan * 1.001:
             s["alts"] = "skipped (budget)"
             st.save()
@@ -1653,43 +1672,58 @@ class Bot:
                 T("altfar_body", price=money(btc), ceiling=money(ceiling)),
                 T("altfar_next", ceiling=money(ceiling))]))
             return
-        if self.ex.usdt() < need * 0.995:
+        if not resuming and self.ex.usdt() < need * 0.995:
             self.once_alert(f"alt_bal{lv}", card(T("altfund_head"), [T("altfund_body", level=money(self.px(lv)), amount=f"{need:,.2f}"),
                 T("altfund_next", ceiling=money(ceiling))]))
             return
+        if resuming:
+            self.tg.send(T("alts_resume", level=money(self.px(lv))))
         s["alts"] = "in progress"
         st.save()
         report = [T("alts_head", level=money(self.px(lv))) + ("" if self.ex.live else " (تجريبي)"),
                   T("alts_amount", amount=money(need, 2))]
-        backup_usd = 0.0
         done = s.setdefault("alt_done", {})                 # per coin: money already bought / sent to backup
         for coin, w in ALTS:
             usd = self.alloc_of(lv, pct) * w * frac - done.get(coin, 0.0)
             if usd < 0.5:
                 continue
-            ok, why = self.ok_to_buy(coin)
+            if s.get("alt_cur") == coin:                  # was being bought when the bot stopped: finish it
+                ok, why = True, ""
+            else:
+                ok, why = self.ok_to_buy(coin)
             if not ok:
-                backup_usd += usd
                 done[coin] = done.get(coin, 0.0) + usd
+                s["bk_due"] = s.get("bk_due", 0.0) + usd
                 st.save()
                 report.append(T("alt_skipped", coin=coin, reason=why, amount=money(usd, 2)))
                 continue
+            s["alt_cur"] = coin
+            st.save()
             q, c = self.buy_now(coin, usd, f"A{lv}")
             st.add_fill(coin, q, c)
             done[coin] = done.get(coin, 0.0) + c
-            st.save()
+            s.pop("alt_cur", None)
+            st.save()                                     # fill + record in ONE save
             report.append(T("alt_bought", coin=coin, qty=fmt(round(q, 8)), price=pfmt(c / q if q else 0),
                             amount=money(c, 2)))
             if c < usd * 0.97:
                 report.append(T("alt_partial", amount=money(c, 2), wanted=money(usd, 2)))
-        if backup_usd > 0:
+        backup_usd = s.get("bk_due", 0.0)
+        if backup_usd > 0.5 and not s.get("bk_parts"):
             eth_ok, _ = self.ok_to_buy("ETH")
-            parts = [("BTC", backup_usd * (1.0 if not eth_ok else BACKUP[0][1]))]
-            if eth_ok:
-                parts.append(("ETH", backup_usd * BACKUP[1][1]))
-            for coin, usd in parts:
+            s["bk_parts"] = [["BTC", backup_usd * (1.0 if not eth_ok else BACKUP[0][1])]] + \
+                ([["ETH", backup_usd * BACKUP[1][1]]] if eth_ok else [])
+            s["bk_eth_ok"] = eth_ok
+            st.save()
+        if s.get("bk_parts"):
+            eth_ok = s.get("bk_eth_ok", True)
+            for part in s["bk_parts"]:
+                coin, usd = part[0], part[1]
+                if len(part) > 2:                         # already bought before a restart
+                    continue
                 q, c = self.buy_now(coin, usd, f"X{lv}")
                 st.add_fill(coin, q, c)
+                part.append(c)
                 st.save()
                 report.append(T("backup_bought", coin=coin, qty=fmt(round(q, 8)),
                                 price=pfmt(c / q if q else 0), amount=money(c, 2)))
@@ -1747,6 +1781,12 @@ class Bot:
         if self.st.d.pop("switching", None):
             self.st.save()
             self.tg.send(T("switch_broken"))
+        for lv, _ in LEVELS:
+            s_ = self.st.lv(lv)
+            if s_["btc"] == "placing" and s_.get("btc_id"):  # restart while sending a limit: ask OKX what happened
+                state, _, _ = self.ex.limit_state("BTC-USDT", s_["btc_id"], None)
+                s_["btc"] = "waiting" if state == "missing" else "placed"
+                self.st.save()
         for lv, _ in LEVELS:
             if self.st.lv(lv)["btc"] == "buying":           # restart during the Plan B instant buy: same client ids,
                 self.instant_buy(lv)                       # so OKX returns the order already sent - no double buy
@@ -1846,6 +1886,13 @@ def main():
         if t0.hour >= hour:
             sent.setdefault(key, t0.strftime("%Y-%m-%d"))
     sell_ask = {}                                      # two-step sell confirmation: stage -> time
+    asked = {}                                         # when a confirmation was shown (they expire after 5 min)
+
+    def fresh_ok(key):
+        ok = time.time() - asked.pop(key, 0) <= 300
+        if not ok:
+            tg.send(T("confirm_expired"))
+        return ok
     panel = {"id": st.d.get("panel_id")}                # the control panel message (edited in place)
 
     def refresh_panel():
@@ -1869,9 +1916,12 @@ def main():
                 if st.d.get("paused"):
                     tg.send(T("already_off"))
                 else:                                   # ask first: a stray tap must not pause the plan
+                    asked["stop"] = time.time()
                     tg.send(card(T("stop_confirm"), [T("stop_confirm_note")]),
                             inline=[[(TXT["yes_stop"], "stop_yes"), (TXT["cancel"], "stop_no")]])
             elif cmd == "cb:stop_yes":
+                if not fresh_ok("stop"):
+                    continue
                 if not st.d.get("paused"):
                     st.d["paused"] = True; st.save()
                 tg.send(card(T("stopped"), [T("stopped_note")]))
@@ -1904,21 +1954,30 @@ def main():
                            avg_a=money(bot.avg_px(rest)))]
                 if st.d.get("paused"):
                     lines.append(T("b_confirm_paused"))
+                asked["b"] = time.time()
                 tg.send(card(T("b_confirm"), lines), inline=[[(TXT["yes_b"], "b_yes"), (TXT["cancel"], "b_no")]])
             elif cmd == "cb:b_yes":
+                if not fresh_ok("b"):
+                    continue
                 bot.switch_to_b(ex.ticker("BTC-USDT")[0])
             elif cmd == "/plana":
                 if not bot.is_b():
                     tg.send(T("a_already"))
                     continue
+                asked["a"] = time.time()
                 tg.send(card(T("a_confirm"), [T("a_confirm_note", arm=money(bot.arm))]),
                         inline=[[(TXT["yes_a"], "a_yes"), (TXT["cancel"], "a_no")]])
             elif cmd == "cb:a_yes":
+                if not fresh_ok("a"):
+                    continue
                 bot.switch_to_a()
             elif cmd == "/halt":
+                asked["halt"] = time.time()
                 tg.send(card(T("halt_confirm"), [T("halt_note")]),
                         inline=[[(TXT["yes_halt"], "halt_yes"), (TXT["cancel"], "halt_no")]])
             elif cmd == "cb:halt_yes":
+                if not fresh_ok("halt"):
+                    continue
                 bot.halt()
             elif cmd == "cb:halt_no":
                 tg.send(T("plan_cancelled", pname=iso("Plan B" if bot.is_b() else "Plan A")))
@@ -2005,8 +2064,13 @@ def main():
         while time.time() < end:
             try:
                 handle_commands(wait=min(25, max(1, end - time.time())))
+            except KeyProblem as e:
+                log(f"API key refused (command): {e}")
+                key_alert(str(e))
+                time.sleep(2)
             except Exception as e:
                 log(f"command error: {e}")
+                bot.once_alert("cmd_err", T("error", error=str(e)[:200]))    # you hear about it, not only the log
                 time.sleep(2)
 
 
@@ -2082,9 +2146,22 @@ def selftest():
     ids = ex.iocs
     assert len(ids) == len(set(ids)), "duplicate client ids"
     # restart safety: interrupted alt step pauses
+    # restart in the middle of an alt purchase: it resumes, nothing is bought twice, no endless pause
+    n_ioc, spent0 = len(ex.iocs), st.d["spent"]
     st.lv(53400)["alts"] = "in progress"
     bot.alt_step(53400, 0.10)
-    assert st.d["paused"]
+    assert st.lv(53400)["alts"] == "done" and len(ex.iocs) == n_ioc and abs(st.d["spent"] - spent0) < 0.01
+    assert not st.d["paused"]
+    # crash right while buying ADA (order sent, not recorded): resume re-reads the SAME order id
+    sR = State(os.path.join(d, "sR.json")); eR = Fake(); bR = Bot(eR, sR, tg)
+    lvR = sR.lv(52600); lvR.update(btc="filled", btc_qty=0.0015, btc_cost=78.0, alts="in progress", alloc=260.0,
+                                   alt_done={"ETH": 52.0}, alt_cur="ADA")
+    bR.alt_step(52600, 0.15)
+    ids = [i for i in eR.iocs if "ADA" in i]
+    assert ids and ids[0] == "A52600ADA0", ids       # same client id as the lost order -> OKX dedups it
+    assert "ETH" not in sR.d["fills"], "ETH already bought before the crash must not be bought again"
+    assert lvR["alts"] == "done" and "alt_cur" not in lvR
+    st.d["paused"] = True
     # status line + keyboard follow the mode
     tg.paused_fn = lambda: bool(st.d.get("paused"))
     assert "متوقف" in tg.status_line() and keyboard(True)["keyboard"][0][1]["text"] == BTN_OFF_NOW
@@ -2215,6 +2292,39 @@ def selftest():
     n_lim = len(ed.paper_limits)
     bd.switch_to_b(54000)
     assert not bd.is_b() and len(ed.paper_limits) == n_lim and any("تعذّر التحويل" in t for t in outd)
+    # ---- live order plumbing (no network): fees, lost answers, unconfirmed cancel at the cancel price
+    o = {"accFillSz": "0.001", "avgPx": "60000", "fee": "-0.000001", "feeCcy": "BTC"}
+    qn, pn = OKX.net_fill("BTC-USDT", o, "buy")
+    assert abs(qn - 0.000999) < 1e-12 and abs(qn * pn - 60.0) < 1e-9, (qn, pn)      # coin net, USDT cost exact
+    qs, ps = OKX.net_fill("ADA-USDT", {"accFillSz": "100", "avgPx": "0.5", "fee": "-0.05", "feeCcy": "USDT"}, "sell")
+    assert qs == 100 and abs(qs * ps - 49.95) < 1e-9
+    class Lost(OKX):                                   # the POST answer is lost but OKX has the order
+        def __init__(self):
+            super().__init__(False); self.live = True; self.sent = 0
+        def find(self, inst, cl):
+            return {"state": "live"} if self.sent else None
+        def _req(self, method, path, params=None, body=None, signed=False):
+            self.sent += 1
+            raise RuntimeError("network: timed out")
+    lo = Lost(); lo.post_order("BTC-USDT", {"x": 1}, "B1")
+    assert lo.sent == 1, "exactly one order sent, the lost answer is not treated as a failure"
+    class Gone(OKX):
+        def __init__(self):
+            super().__init__(False); self.live = True
+        def find(self, inst, cl):
+            return None
+        def _req(self, *a, **k):
+            raise RuntimeError("OKX code 51008 insufficient balance")
+    try:
+        Gone().post_order("BTC-USDT", {}, "B2"); raise AssertionError("a real rejection must raise")
+    except RuntimeError:
+        pass
+    eS, sS, bS, outS = fresh("sS.json", 2600.0)
+    eS.px["BTC"] = 54000; bS.tick(54000); assert sS.d["armed"]
+    eS.__class__ = Stuck
+    eS.px["BTC"] = 66000; bS.tick(66000)
+    assert sS.d["armed"] and all(sS.lv(lv)["btc"] == "placed" for lv, _ in LEVELS), "unconfirmed cancel: keep tracking"
+    assert any("تعذّر التأكد" in t for t in outS)
     # ---- control panel
     ptxt, pbtn = bc.panel()
     assert "لوحة التحكم" in ptxt and "𝟱" in ptxt and any(d == "p_refresh" for r in pbtn for _, d in r)
