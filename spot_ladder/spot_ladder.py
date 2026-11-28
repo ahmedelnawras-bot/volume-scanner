@@ -691,6 +691,7 @@ class TG:
         self.paused_fn = None                    # set in main(): lambda -> True when buying is paused
         self.plan_fn = None                      # set in main(): lambda -> "base budget vs plan" line
         self.label_fn = None                     # set in main(): lambda -> (plan name, label text)
+        self.price_fn = None                     # set in main(): lambda -> BTC price line (first line of every message)
 
     def status_line(self):
         if self.paused_fn is None:
@@ -702,6 +703,11 @@ class TG:
             except Exception:
                 label = ""
         line = B(T("status_off" if self.paused_fn() else "status_on") + label)
+        if self.price_fn is not None:
+            try:
+                line = self.price_fn() + "\n" + line
+            except Exception as e:
+                log(f"price line failed: {e}")
         if self.plan_fn is not None:
             try:
                 line += "\n" + self.plan_fn()
@@ -1115,6 +1121,12 @@ class Bot:
         done = sum(s.get("alt_done", {}).values())
         return max(0.0, a * (1 - BTC_W) * frac - done), frac
 
+    def price_line(self):
+        """'🟠 BTC now: 59,352$ · 🔴 -0.7% in 24h' - bold, price underlined."""
+        last, _, chg = self.ex.ticker("BTC-USDT")
+        dt, pt = dot_pct(100 * chg)
+        return B(T("s_btc", price=money(last), dot=dt, pct=pt)).replace(iso(money(last)), "<u>" + iso(money(last)) + "</u>")
+
     def plan_line(self):
         """'base 2,600 | plan now X | below/above by Y%' - every message, right under the status line."""
         st = self.st
@@ -1157,13 +1169,7 @@ class Bot:
         spent = st.d["spent"]
         out = [B(RLM + (title or TXT["t_summary"]))]
         if btc:
-            try:
-                chg = 100 * self.ex.ticker("BTC-USDT")[2]
-            except Exception:
-                chg = 0.0
-            dt, pt = dot_pct(chg)
-            line = B(T("s_btc", price=money(btc), dot=dt, pct=pt)).replace(iso(money(btc)), "<u>" + iso(money(btc)) + "</u>")
-            q = [line]
+            q = []
             nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
             if nxt:
                 q.append(T("s_next", level=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / btc - 1))))
@@ -1657,6 +1663,7 @@ def main():
     bot.base_budget = g("LADDER_BASE_BUDGET", 2600)
     tg.plan_fn = bot.plan_line                        # 2nd line of every message: base budget vs plan now
     tg.label_fn = bot.label                           # active plan in the status line
+    tg.price_fn = bot.price_line                      # BTC price = first line of every message
     tg.set_menu()
     if "--status" in sys.argv:
         print(bot.summary(ex.ticker("BTC-USDT")[0]))
