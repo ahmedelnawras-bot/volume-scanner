@@ -1318,7 +1318,7 @@ class Bot:
                 key = "ss_waiting"
             rows.append(T("s_level", icon=icons.get(b, "⛔"), level=money(self.px(lv)),
                           amount=money(s_.get("alloc") or p * show_plan), state=_ltr(html.escape(TXT[key], quote=False))))
-        out += ["", B(T("levels_head")), "\n".join(rows)]
+        levels_block = ["", B(T("levels_head")), "\n".join(rows)]
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
         details = []
         if held:
@@ -1337,10 +1337,11 @@ class Bot:
                 rows.append(T("s_coin", dot=d_, coin=coin, value=money(val), pct=p_))
                 details.append(T("s_avg", coin=coin, avg=pfmt(avg), price=pfmt(px)))
             d_, p_ = dot_pct(100 * (tot_val / tot_cost - 1)) if tot_cost else ("⚪", "0.0%")
+            # something bought -> the portfolio goes above the levels
             out += ["", B(T("s_pf_head", cost=money(tot_cost), value=money(tot_val), dot=d_, pct=p_,
-                            pnl=f"{tot_val - tot_cost:+,.2f}$")), "\n".join(rows)]
+                            pnl=f"{tot_val - tot_cost:+,.2f}$")), "\n".join(rows)] + levels_block
         else:
-            out += ["", B(T("pf_empty"))]
+            out += levels_block + ["", B(T("pf_empty"))]
         # USDT + warnings; every coin in the account goes to the details
         try:
             b = self.ex.balances()
