@@ -138,7 +138,8 @@ TXT = {
     "ss_alts_running": "تم BTC، والعملات جارية",
     "ss_alts_pending": "تم BTC، والعملات معلّقة",
     "ss_partial": "تنفيذ جزئي",
-    "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pct}",
+    "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
+    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{dot} {coin} · {value} · {pct}",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
     "s_details": "📋 التفاصيل",
@@ -766,6 +767,15 @@ class TG:
             log("telegram send failed: " + str(e).replace(self.tok, "<token>"))   # never print the token
         return None
 
+    def delete(self, msg_id):
+        if not (self.tok and self.chat and msg_id):
+            return
+        try:
+            urllib.request.urlopen(f"https://api.telegram.org/bot{self.tok}/deleteMessage", urllib.parse.urlencode(
+                {"chat_id": self.chat, "message_id": msg_id}).encode(), timeout=15).read()
+        except Exception:
+            pass                                          # too old / already gone: nothing to do
+
     def edit(self, msg_id, text, inline):
         """Replace a message in place (the control panel). False if it no longer exists."""
         if not (self.tok and self.chat and msg_id):
@@ -788,9 +798,7 @@ class TG:
             log("telegram edit failed: " + str(e).replace(self.tok, "<token>"))
             return False
 
-    MENU = [("panel", "🎛 لوحة التحكم"), ("status", "📊 عرض الملخص"), ("stop", "⏸ إيقاف الشراء"), ("resume", "▶️ تشغيل الشراء"),
-            ("planb", "🔄 التحويل إلى Plan B"), ("plana", "↩️ الرجوع إلى Plan A"),
-            ("halt", "⏹ إيقاف الخطة وإلغاء الأوامر"), ("sellall", "🛑 بيع الكل وإيقاف الخطة")]
+    MENU = [("panel", "🎛 لوحة التحكم"), ("help", "❓ المساعدة")]     # the rest work when typed (see /help)
 
     def set_menu(self):
         """The commands list behind Telegram's "Menu" button (next to the message box) - replaces the big buttons."""
@@ -839,7 +847,12 @@ class TG:
             m = u.get("message") or {}
             if str(m.get("chat", {}).get("id")) == str(self.chat):
                 t = (m.get("text") or "").strip()
-                out.append(BUTTONS.get(t, t.split("@")[0].lower()))
+                if t in BUTTONS:
+                    out.append(BUTTONS[t])
+                elif t.startswith("/"):
+                    out.append(t.split("@")[0].lower())
+                elif t:
+                    out.append("/panel")                     # any other text -> the control panel
         return out
 
 
@@ -1202,7 +1215,7 @@ class Bot:
                 cost += f["cost"]
                 val += f["qty"] * px
             d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
-            lines.append(T("s_pf_head", cost=money(cost), value=money(val), dot=d_, pct=p_))
+            lines.append(T("s_pf_head", cost=money(cost), value=money(val), dot=d_, pct=p_, pnl=f"{val - cost:+,.2f}$"))
         try:
             b = self.ex.balances()
             if b:
@@ -1324,7 +1337,8 @@ class Bot:
                 rows.append(T("s_coin", dot=d_, coin=coin, value=money(val), pct=p_))
                 details.append(T("s_avg", coin=coin, avg=pfmt(avg), price=pfmt(px)))
             d_, p_ = dot_pct(100 * (tot_val / tot_cost - 1)) if tot_cost else ("⚪", "0.0%")
-            out += ["", B(T("s_pf_head", cost=money(tot_cost), value=money(tot_val), dot=d_, pct=p_)), "\n".join(rows)]
+            out += ["", B(T("s_pf_head", cost=money(tot_cost), value=money(tot_val), dot=d_, pct=p_,
+                            pnl=f"{tot_val - tot_cost:+,.2f}$")), "\n".join(rows)]
         else:
             out += ["", B(T("pf_empty"))]
         # USDT + warnings; every coin in the account goes to the details
@@ -1815,8 +1829,7 @@ def main():
         for cmd in cmds:
             if cmd in ("/panel", "/panel_refresh"):
                 text, buttons = bot.panel()
-                if cmd == "/panel_refresh" and panel["id"] and tg.edit(panel["id"], text, buttons):
-                    continue
+                tg.delete(panel["id"])                      # one panel only: the old one goes, a new one arrives
                 panel["id"] = tg.send(text, inline=buttons, raw=True)
                 st.d["panel_id"] = panel["id"]
                 st.save()
@@ -1841,6 +1854,8 @@ def main():
                     tg.send(T("already_on"))
             elif cmd == "/mode":
                 tg.send(T("paused") if st.d.get("paused") else T("already_on"))
+            elif cmd == "/help":
+                tg.send(T("help"))
             elif cmd in ("/status", "/start"):
                 tg.send(bot.summary(ex.ticker("BTC-USDT")[0]))
             elif cmd == "/planb":
@@ -2043,7 +2058,7 @@ def selftest():
     assert "متوقف" in tg.status_line() and keyboard(True)["keyboard"][0][1]["text"] == BTN_OFF_NOW
     st.d["paused"] = False
     assert "مفعّل" in tg.status_line() and keyboard(False)["keyboard"][0][2]["text"] == BTN_ON_NOW
-    assert [c for c, _ in TG.MENU] == ["panel", "status", "stop", "resume", "planb", "plana", "halt", "sellall"]
+    assert [c for c, _ in TG.MENU] == ["panel", "help"]
     assert pfmt(0.0000033439) == "0.000003344" and pfmt(59259.2) == "59,259" and pfmt(9.026) == "9.026"
     assert heavy("59,442$") == "𝟱𝟵,𝟰𝟰𝟮$"
     assert dot_pct(-0.01) == ("⚪", "0.0%") and dot_pct(1.26)[1] == "+1.3%"
