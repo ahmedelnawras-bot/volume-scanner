@@ -817,17 +817,22 @@ class TG:
     PANEL_CMDS = {"p_refresh": "/panel_refresh", "p_full": "/status", "p_stop": "/stop", "p_resume": "/resume",
                   "p_planb": "/planb", "p_plana": "/plana", "p_halt": "/halt", "p_sell": "/sellall"}
 
-    def commands(self):
+    def commands(self, wait=0):
+        """New commands. wait > 0 = long polling: Telegram answers the moment a message/button arrives."""
         if not (self.tok and self.chat):
+            if wait:
+                time.sleep(wait)
             return []
         try:
-            p = {"timeout": 0}
+            p = {"timeout": int(max(0, wait))}
             if self.offset is not None:
                 p["offset"] = self.offset
             with urllib.request.urlopen(f"https://api.telegram.org/bot{self.tok}/getUpdates?" +
-                                        urllib.parse.urlencode(p), timeout=15) as r:
+                                        urllib.parse.urlencode(p), timeout=int(max(0, wait)) + 15) as r:
                 ups = json.loads(r.read().decode()).get("result", [])
         except Exception:
+            if wait:
+                time.sleep(min(wait, 5))
             return []
         out = []
         for u in ups:
@@ -1185,10 +1190,31 @@ class Bot:
         done = sum(s.get("alt_done", {}).values())
         return max(0.0, a * (1 - BTC_W) * frac - done), frac
 
+    def fetch_all(self, coins):
+        """BTC ticker, coin prices and the balance at the same time (one round trip instead of several)."""
+        from concurrent.futures import ThreadPoolExecutor
+        jobs = {"BTC": lambda: self.ex.ticker("BTC-USDT"), "_bal": self.ex.balances}
+        for c in coins:
+            if c != "BTC":
+                jobs[c] = (lambda c=c: self.ex.ticker(f"{c}-USDT"))
+        out = {}
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            fut = {k: pool.submit(f) for k, f in jobs.items()}
+            for k, f in fut.items():
+                try:
+                    out[k] = f.result(timeout=20)
+                except Exception:
+                    out[k] = None
+        return out
+
     def panel(self):
         """(text, buttons) of the control panel message."""
         st = self.st
-        last, _, chg = self.ex.ticker("BTC-USDT")
+        held_coins = [c for c, f in st.d["fills"].items() if f["qty"] > 0]
+        got = self.fetch_all(held_coins)
+        if not got.get("BTC"):
+            got["BTC"] = self.ex.ticker("BTC-USDT")
+        last, _, chg = got["BTC"]
         dt, pt = dot_pct(100 * chg)
         lines = ["<blockquote>" + B(T("h_price", price=heavy(money(last)))) + "\n" + T("h_chg", dot=dt, pct=pt) +
                  "</blockquote>",
@@ -1208,16 +1234,13 @@ class Bot:
         if held:
             cost = val = 0.0
             for c, f in held:
-                try:
-                    px = last if c == "BTC" else self.ex.ticker(f"{c}-USDT")[0]
-                except Exception:
-                    px = f["cost"] / f["qty"]
+                px = last if c == "BTC" else (got.get(c) or (f["cost"] / f["qty"],))[0]
                 cost += f["cost"]
                 val += f["qty"] * px
             d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
             lines.append(T("s_pf_head", cost=money(cost), value=money(val), dot=d_, pct=p_, pnl=f"{val - cost:+,.2f}$"))
         try:
-            b = self.ex.balances()
+            b = got.get("_bal")
             if b:
                 u = [x for x in b["coins"] if x[0] == "USDT"]
                 free, frozen = (u[0][3], u[0][4]) if u else (0.0, 0.0)
@@ -1825,13 +1848,14 @@ def main():
             if not tg.edit(panel["id"], text, buttons):
                 panel["id"] = None
 
-    def handle_commands():
-        cmds = tg.commands()
+    def handle_commands(wait=0):
+        cmds = tg.commands(wait)
         for cmd in cmds:
             if cmd in ("/panel", "/panel_refresh"):
                 text, buttons = bot.panel()
-                tg.delete(panel["id"])                      # one panel only: the old one goes, a new one arrives
-                panel["id"] = tg.send(text, inline=buttons, raw=True)
+                old = panel["id"]
+                panel["id"] = tg.send(text, inline=buttons, raw=True)   # new one first (you see it sooner)
+                tg.delete(old)                              # one panel only: then the old one goes
                 st.d["panel_id"] = panel["id"]
                 st.save()
                 continue
@@ -1971,12 +1995,13 @@ def main():
         except Exception as e:
             log(f"error: {e}")
             bot.once_alert("last_err", T("error", error=str(e)[:200]))
-        for _ in range(12):                 # price every 60 s, buttons answered within ~5 s
-            time.sleep(5)
+        end = time.time() + 60              # price every 60 s; meanwhile wait for messages (answered at once)
+        while time.time() < end:
             try:
-                handle_commands()
+                handle_commands(wait=min(25, max(1, end - time.time())))
             except Exception as e:
                 log(f"command error: {e}")
+                time.sleep(2)
 
 
 # --------------------------------------------------------------------------- self test
