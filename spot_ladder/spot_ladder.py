@@ -1190,13 +1190,24 @@ class Bot:
         done = sum(s.get("alt_done", {}).values())
         return max(0.0, a * (1 - BTC_W) * frac - done), frac
 
+    def quote(self, inst, ttl=3.0):
+        """Ticker for DISPLAY only, reused for a few seconds so one message does not ask OKX twice.
+        (Orders always use a fresh ex.ticker.)"""
+        cache = self.__dict__.setdefault("_quotes", {})
+        hit = cache.get(inst)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        v = self.ex.ticker(inst)
+        cache[inst] = (time.time(), v)
+        return v
+
     def fetch_all(self, coins):
         """BTC ticker, coin prices and the balance at the same time (one round trip instead of several)."""
         from concurrent.futures import ThreadPoolExecutor
-        jobs = {"BTC": lambda: self.ex.ticker("BTC-USDT"), "_bal": self.ex.balances}
+        jobs = {"BTC": lambda: self.quote("BTC-USDT"), "_bal": self.ex.balances}
         for c in coins:
             if c != "BTC":
-                jobs[c] = (lambda c=c: self.ex.ticker(f"{c}-USDT"))
+                jobs[c] = (lambda c=c: self.quote(f"{c}-USDT"))
         out = {}
         with ThreadPoolExecutor(max_workers=8) as pool:
             fut = {k: pool.submit(f) for k, f in jobs.items()}
@@ -1258,7 +1269,7 @@ class Bot:
 
     def price_line(self):
         """'🟠 BTC now: 59,352$ · 🔴 -0.7% in 24h' - bold, price underlined."""
-        last, _, chg = self.ex.ticker("BTC-USDT")
+        last, _, chg = self.quote("BTC-USDT")
         dt, pt = dot_pct(100 * chg)
         head = B(T("h_price", price=heavy(money(last))))
         return "<blockquote>" + head + "\n" + T("h_chg", dot=dt, pct=pt) + "</blockquote>\n" + RLM + "━━━━━━━━━━━━━━"
@@ -1303,6 +1314,7 @@ class Bot:
         """Short block first (price, next level, levels, portfolio, USDT); details folded; notes at the end."""
         st, live = self.st, self.ex.live
         spent = st.d["spent"]
+        got = self.fetch_all([c for c, f in st.d["fills"].items() if f["qty"] > 0])   # all prices + balance at once
         out = [B(RLM + (title or TXT["t_summary"]))]
         if btc:
             q = []
@@ -1349,10 +1361,7 @@ class Bot:
             tot_cost = tot_val = 0.0
             for coin, f in held:
                 avg = f["cost"] / f["qty"]
-                try:
-                    px = self.ex.ticker(f"{coin}-USDT")[0]
-                except Exception:
-                    px = avg
+                px = (got.get(coin) or (avg,))[0]
                 val = f["qty"] * px
                 tot_cost += f["cost"]
                 tot_val += val
@@ -1366,10 +1375,7 @@ class Bot:
         else:
             out += levels_block + ["", B(T("pf_empty"))]
         # USDT + warnings; every coin in the account goes to the details
-        try:
-            b = self.ex.balances()
-        except Exception:
-            b = "err"
+        b = got.get("_bal", "err") if (got.get("_bal") is not None or not live) else "err"
         if b == "err":
             out += ["", T("bal_error")]
         elif b is None:
