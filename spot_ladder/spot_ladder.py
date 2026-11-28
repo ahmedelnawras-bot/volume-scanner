@@ -172,6 +172,18 @@ TXT = {
     "sell_pnl": "📈 مقارنة بتكلفة مشتريات البوت ({cost}): {pnl} ({pct})",
     "sell_reset": "🔄 بدأ البوت Plan A من جديد، والشراء متوقف حتى تختار «▶️ تشغيل الشراء».",
     "sell_broken": "⚠️ انقطع البيع قبل اكتماله. اختر «🛑 بيع الكل وإيقاف الخطة» مرة أخرى لبيع ما تبقى، وراجع OKX.",
+    "panel_title": "🎛 لوحة التحكم",
+    "panel_arm": "🎯 تُوضع الأوامر عند {arm} ({pct})",
+    "panel_usdt": "🏦 USDT المتاح {free} · المحجوز {frozen}",
+    "panel_time": "🕒 آخر تحديث {time}",
+    "pb_refresh": "🔄 تحديث",
+    "pb_full": "📊 الملخص الكامل",
+    "pb_stop": "⏸ إيقاف",
+    "pb_resume": "▶️ تشغيل",
+    "pb_planb": "🔄 Plan B",
+    "pb_plana": "↩️ Plan A",
+    "pb_halt": "⏹ إيقاف وإلغاء",
+    "pb_sell": "🛑 بيع الكل",
     "base_line": "💼 الميزانية الأساسية {base} | حجم الخطة الآن {plan} | {diff}",
     "base_low": "💼 الميزانية الأساسية {base} | الرصيد أقل من الحد الأدنى للخطة ({min})",
     "diff_below": "أقل بـ {pct}",
@@ -722,9 +734,10 @@ class TG:
                 log(f"plan line failed: {e}")
         return line
 
-    def send(self, text, inline=None):
-        """Every message starts with the buying status. inline = [[(label, callback_data), ...]] buttons."""
-        sl = self.status_line()
+    def send(self, text, inline=None, raw=False):
+        """Every message starts with the price + buying status (raw=True: as is). inline = [[(label, data), ...]].
+        Returns Telegram's message_id (or None)."""
+        sl = "" if raw else self.status_line()
         if sl:
             text = sl + "\n\n" + text
         log("TG: " + re.sub(r"</?[a-z][^>]*>", "", text).replace("\n", " | "))
@@ -738,17 +751,44 @@ class TG:
                         if inline else {"remove_keyboard": True})}   # buttons live in the "Menu" list now
             url = f"https://api.telegram.org/bot{self.tok}/sendMessage"
             try:
-                urllib.request.urlopen(url, urllib.parse.urlencode(data).encode(), timeout=15).read()
+                r = urllib.request.urlopen(url, urllib.parse.urlencode(data).encode(), timeout=15).read()
             except urllib.error.HTTPError as e:
                 if e.code != 400:
                     raise
                 data.pop("parse_mode")                       # formatting rejected -> send plain text
                 data["text"] = html.unescape(re.sub(r"</?[a-z][^>]*>", "", text))
-                urllib.request.urlopen(url, urllib.parse.urlencode(data).encode(), timeout=15).read()
+                r = urllib.request.urlopen(url, urllib.parse.urlencode(data).encode(), timeout=15).read()
+            try:
+                return json.loads(r.decode()).get("result", {}).get("message_id")
+            except Exception:
+                return None
         except Exception as e:
             log("telegram send failed: " + str(e).replace(self.tok, "<token>"))   # never print the token
+        return None
 
-    MENU = [("status", "📊 عرض الملخص"), ("stop", "⏸ إيقاف الشراء"), ("resume", "▶️ تشغيل الشراء"),
+    def edit(self, msg_id, text, inline):
+        """Replace a message in place (the control panel). False if it no longer exists."""
+        if not (self.tok and self.chat and msg_id):
+            return False
+        data = {"chat_id": self.chat, "message_id": msg_id, "text": text, "parse_mode": "HTML",
+                "link_preview_options": json.dumps({"is_disabled": True}),
+                "reply_markup": json.dumps({"inline_keyboard": [[{"text": t, "callback_data": c} for t, c in r]
+                                                                for r in inline]})}
+        try:
+            urllib.request.urlopen(f"https://api.telegram.org/bot{self.tok}/editMessageText",
+                                   urllib.parse.urlencode(data).encode(), timeout=15).read()
+            return True
+        except urllib.error.HTTPError as e:
+            try:
+                body = e.read().decode()
+            except Exception:
+                body = ""
+            return "not modified" in body                   # same content = still fine
+        except Exception as e:
+            log("telegram edit failed: " + str(e).replace(self.tok, "<token>"))
+            return False
+
+    MENU = [("panel", "🎛 لوحة التحكم"), ("status", "📊 عرض الملخص"), ("stop", "⏸ إيقاف الشراء"), ("resume", "▶️ تشغيل الشراء"),
             ("planb", "🔄 التحويل إلى Plan B"), ("plana", "↩️ الرجوع إلى Plan A"),
             ("halt", "⏹ إيقاف الخطة وإلغاء الأوامر"), ("sellall", "🛑 بيع الكل وإيقاف الخطة")]
 
@@ -765,6 +805,9 @@ class TG:
                 "chat_id": self.chat, "menu_button": json.dumps({"type": "commands"})}).encode(), timeout=15).read()
         except Exception as e:
             log("telegram menu failed: " + str(e).replace(self.tok, "<token>"))
+
+    PANEL_CMDS = {"p_refresh": "/panel_refresh", "p_full": "/status", "p_stop": "/stop", "p_resume": "/resume",
+                  "p_planb": "/planb", "p_plana": "/plana", "p_halt": "/halt", "p_sell": "/sellall"}
 
     def commands(self):
         if not (self.tok and self.chat):
@@ -790,7 +833,8 @@ class TG:
                 except Exception:
                     pass
                 if str((q.get("message") or {}).get("chat", {}).get("id")) == str(self.chat):
-                    out.append("cb:" + str(q.get("data", "")))
+                    d = str(q.get("data", ""))
+                    out.append(self.PANEL_CMDS.get(d, "cb:" + d))
                 continue
             m = u.get("message") or {}
             if str(m.get("chat", {}).get("id")) == str(self.chat):
@@ -1127,6 +1171,54 @@ class Bot:
             frac = min(1.0, s["btc_cost"] / target) if target else 0.0
         done = sum(s.get("alt_done", {}).values())
         return max(0.0, a * (1 - BTC_W) * frac - done), frac
+
+    def panel(self):
+        """(text, buttons) of the control panel message."""
+        st = self.st
+        last, _, chg = self.ex.ticker("BTC-USDT")
+        dt, pt = dot_pct(100 * chg)
+        lines = ["<blockquote>" + B(T("h_price", price=heavy(money(last)))) + "\n" + T("h_chg", dot=dt, pct=pt) +
+                 "</blockquote>",
+                 B(T("status_off" if st.d.get("paused") else "status_on") + self.label()[1])]
+        nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
+        if nxt:
+            lines.append(T("s_next", level=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / last - 1))))
+        if not st.d["armed"] and nxt:
+            lines.append(T("panel_arm", arm=money(self.arm_px()), pct=pct(100 * (self.arm_px() / last - 1))))
+        spent = st.d["spent"]
+        try:
+            plan = st.d.get("plan", spent) if (st.d["armed"] or spent) else self.plan_now()[0]
+        except Exception:
+            plan = st.d.get("plan", spent)
+        lines.append(T("s_done", spent=money(spent), plan=money(plan), pct=pct(100 * spent / plan if plan else 0, False)))
+        held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
+        if held:
+            cost = val = 0.0
+            for c, f in held:
+                try:
+                    px = last if c == "BTC" else self.ex.ticker(f"{c}-USDT")[0]
+                except Exception:
+                    px = f["cost"] / f["qty"]
+                cost += f["cost"]
+                val += f["qty"] * px
+            d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
+            lines.append(T("s_pf_head", cost=money(cost), value=money(val), dot=d_, pct=p_))
+        try:
+            b = self.ex.balances()
+            if b:
+                u = [x for x in b["coins"] if x[0] == "USDT"]
+                free, frozen = (u[0][3], u[0][4]) if u else (0.0, 0.0)
+                lines.append(T("panel_usdt", free=money(free), frozen=money(frozen)))
+        except Exception:
+            pass
+        lines.append(I(T("panel_time", time=cairo_dt().strftime("%H:%M:%S"))))
+        text = B(RLM + TXT["panel_title"]) + "\n\n" + "\n".join(lines)
+        L = lambda k: TXT[k]
+        buttons = [[(L("pb_refresh"), "p_refresh"), (L("pb_full"), "p_full")],
+                   [(L("pb_stop"), "p_stop"), (L("pb_resume"), "p_resume")],
+                   [(L("pb_plana"), "p_plana") if self.is_b() else (L("pb_planb"), "p_planb")],
+                   [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")]]
+        return text, buttons
 
     def price_line(self):
         """'🟠 BTC now: 59,352$ · 🔴 -0.7% in 24h' - bold, price underlined."""
@@ -1710,9 +1802,25 @@ def main():
         if t0.hour >= hour:
             sent.setdefault(key, t0.strftime("%Y-%m-%d"))
     sell_ask = {}                                      # two-step sell confirmation: stage -> time
+    panel = {"id": st.d.get("panel_id")}                # the control panel message (edited in place)
+
+    def refresh_panel():
+        if panel["id"]:
+            text, buttons = bot.panel()
+            if not tg.edit(panel["id"], text, buttons):
+                panel["id"] = None
 
     def handle_commands():
-        for cmd in tg.commands():
+        cmds = tg.commands()
+        for cmd in cmds:
+            if cmd in ("/panel", "/panel_refresh"):
+                text, buttons = bot.panel()
+                if cmd == "/panel_refresh" and panel["id"] and tg.edit(panel["id"], text, buttons):
+                    continue
+                panel["id"] = tg.send(text, inline=buttons, raw=True)
+                st.d["panel_id"] = panel["id"]
+                st.save()
+                continue
             if cmd == "/stop":
                 if st.d.get("paused"):
                     tg.send(T("already_off"))
@@ -1796,6 +1904,11 @@ def main():
                 tg.send(T("sell_cancelled"))
             elif cmd in ("cb:b_no", "cb:a_no"):
                 tg.send(T("plan_cancelled", pname=iso("Plan B" if bot.is_b() else "Plan A")))
+        if any(c not in ("/panel", "/panel_refresh") for c in cmds):
+            try:
+                refresh_panel()                             # the panel shows the new state right away
+            except Exception as e:
+                log(f"panel refresh failed: {e}")
 
     while True:
         try:
@@ -1930,7 +2043,7 @@ def selftest():
     assert "متوقف" in tg.status_line() and keyboard(True)["keyboard"][0][1]["text"] == BTN_OFF_NOW
     st.d["paused"] = False
     assert "مفعّل" in tg.status_line() and keyboard(False)["keyboard"][0][2]["text"] == BTN_ON_NOW
-    assert [c for c, _ in TG.MENU] == ["status", "stop", "resume", "planb", "plana", "halt", "sellall"]
+    assert [c for c, _ in TG.MENU] == ["panel", "status", "stop", "resume", "planb", "plana", "halt", "sellall"]
     assert pfmt(0.0000033439) == "0.000003344" and pfmt(59259.2) == "59,259" and pfmt(9.026) == "9.026"
     assert heavy("59,442$") == "𝟱𝟵,𝟰𝟰𝟮$"
     assert dot_pct(-0.01) == ("⚪", "0.0%") and dot_pct(1.26)[1] == "+1.3%"
@@ -2055,6 +2168,11 @@ def selftest():
     n_lim = len(ed.paper_limits)
     bd.switch_to_b(54000)
     assert not bd.is_b() and len(ed.paper_limits) == n_lim and any("تعذّر التحويل" in t for t in outd)
+    # ---- control panel
+    ptxt, pbtn = bc.panel()
+    assert "لوحة التحكم" in ptxt and "𝟱" in ptxt and any(d == "p_refresh" for r in pbtn for _, d in r)
+    assert all(d in TG.PANEL_CMDS for r in pbtn for _, d in r), "every panel button maps to a command"
+    assert any(d == "p_plana" for r in pbtn for _, d in r) == bc.is_b()
     # ---- halt: pause + cancel open limits, nothing sold
     fills_before = dict(sc.d["fills"])
     bc.halt()
