@@ -132,12 +132,17 @@ TXT = {
     "s_disarm": "↩️ تُلغى الأوامر المفتوحة إذا ارتفع BTC فوق {disarm}",
     "s_done": "💰 المنفَّذ {spent} من {plan} ({pct})",
     "s_level": "{icon} المستوى {n} · {price} · {amount} · {state}",
-    "ss_waiting": "لم يصل السعر",
-    "ss_placed": "أمر مفتوح",
-    "ss_done": "تم",
-    "ss_alts_running": "تم BTC، والعملات جارية",
-    "ss_alts_pending": "تم BTC، والعملات معلّقة",
-    "ss_partial": "تنفيذ جزئي",
+    "ss_waiting": "بانتظار وصول السعر",
+    "ss_placed": "أمر شراء مفتوح",
+    "ss_done": "تم شراء BTC والعملات البديلة",
+    "ss_done_swap": "تم شراء BTC والعملات البديلة (استُبدلت {coins})",
+    "ss_alts_running": "تم شراء BTC، وجارٍ شراء العملات البديلة",
+    "ss_alts_pending": "تم شراء BTC، والعملات البديلة بانتظار الشراء",
+    "ss_partial": "نُفّذ جزء من أمر BTC",
+    "ss_buying": "جارٍ شراء BTC",
+    "s_lvl_head": "🧩 تفاصيل المشتريات لكل مستوى:",
+    "s_lvl_detail": "• المستوى {n}: {parts}",
+    "s_lvl_skip": "{coin} مستبعدة",
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
     "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{dot} {coin} · {value} · {pct}",
@@ -333,7 +338,7 @@ BUTTONS = {BTN_STATUS: "/status", BTN_STOP: "/stop", BTN_RESUME: "/resume",
            BTN_ON_NOW: "/mode", BTN_OFF_NOW: "/mode", BTN_PLAN_B: "/planb", BTN_PLAN_A: "/plana",               # pressing the ✓ button just reports the mode
            # older labels, in case Telegram still shows an old keyboard
            "📊 عرض الملخص": "/status", "⏸ إيقاف الشراء": "/stop", "▶️ استئناف الشراء": "/resume"}
-RAW_KEYS = {"icon", "state", "reason", "dot", "diff", "pname"}          # values that are Arabic text, not numbers/Latin
+RAW_KEYS = {"icon", "state", "reason", "dot", "diff", "pname", "parts"}          # values that are Arabic text, not numbers/Latin
 _LATIN = re.compile(r"(?<![{A-Za-z0-9_])(BTC|USDT|OKX|ETH|\d+%)(?![A-Za-z0-9_}])")
 
 
@@ -971,6 +976,24 @@ class Bot:
             return self.st.d.get("b_px", {}).get(str(lv), lv)
         return lv
 
+    def level_parts(self, lv):
+        """'BTC 67$ · ETH 44$ · ... · ADA مستبعدة' - what one level really bought (backup included)."""
+        s = self.st.lv(lv)
+        if not s["btc"].startswith("filled"):
+            return ""
+        spent = {"BTC": s.get("btc_cost", 0.0)}
+        skipped = s.get("skipped", [])
+        for c, v in s.get("alt_done", {}).items():
+            if c not in skipped:
+                spent[c] = spent.get(c, 0.0) + v
+        for part in s.get("bk_parts", []):
+            if len(part) > 2:
+                spent[part[0]] = spent.get(part[0], 0.0) + part[2]
+        sep = f" {RLM}·{RLM} "
+        out = [iso(f"{c} {money(spent[c])}") for c in ["BTC"] + [a for a, _ in ALTS] if spent.get(c, 0) >= 0.5]
+        out += [RLM + T("s_lvl_skip", coin=c).lstrip(RLM) for c in skipped]
+        return sep.join(out)
+
     def num(self, lv):
         return [x for x, _ in LEVELS].index(lv) + 1
 
@@ -1407,21 +1430,32 @@ class Bot:
         else:
             out += ["", B(T("budget_low", min=money(self.min_plan)))]
         show_plan = max(plan, self.min_plan)
+        lvl_details = []
         icons = {"waiting": "⏳", "placed": "📌", "placing": "📌", "buying": "⚡", "filled": "✅", "filled (partial)": "🟡"}
         rows = []
         for lv, p in LEVELS:
             s_ = st.lv(lv)
             b, a = s_["btc"], s_["alts"]
-            if b == "filled":
-                key = {"done": "ss_done", "in progress": "ss_alts_running"}.get(a, "ss_alts_pending")
-            elif b == "filled (partial)":
-                key = "ss_partial"
+            skipped = s_.get("skipped", [])
+            if b.startswith("filled") and a == "done":
+                text = TXT["ss_done_swap"].format(coins="، ".join(skipped)) if skipped else TXT["ss_done"]
+                if b == "filled (partial)":
+                    text = TXT["ss_partial"] + "، " + text.replace("تم شراء BTC و", "")
+            elif b.startswith("filled"):
+                text = TXT["ss_alts_running"] if a == "in progress" else TXT["ss_alts_pending"]
+                if b == "filled (partial)":
+                    text = TXT["ss_partial"]
             elif b in ("placed", "placing"):
-                key = "ss_placed"
+                text = TXT["ss_placed"]
+            elif b == "buying":
+                text = TXT["ss_buying"]
             else:
-                key = "ss_waiting"
+                text = TXT["ss_waiting"]
             rows.append(T("s_level", icon=icons.get(b, "⛔"), n=self.num(lv), price=money(self.px(lv)),
-                          amount=money(s_.get("alloc") or p * show_plan), state=_ltr(html.escape(TXT[key], quote=False))))
+                          amount=money(s_.get("alloc") or p * show_plan), state=_ltr(html.escape(text, quote=False))))
+            parts = self.level_parts(lv)
+            if parts:
+                lvl_details.append(T("s_lvl_detail", n=self.num(lv), parts=parts))
         levels_block = ["", B(T("levels_head")), "\n".join(rows)]
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
         details = []
@@ -1464,6 +1498,8 @@ class Bot:
             elif spent + have > self.max_plan + 0.5:
                 warn.append(T("bal_extra", amount=money(spent + have - self.max_plan)))
             out += ["", B(T("s_usdt", free=money(free), frozen=money(frozen)))] + warn
+        if lvl_details:
+            details += ["", B(T("s_lvl_head"))] + lvl_details
         details.append(T("rules", pct=pct(100 * self.max_pump, False)))
         out += ["", B(T("s_details")), quote(details, expandable=True)]
         out += ["", I(T("mode_live" if live else "mode_paper")),
@@ -1732,6 +1768,7 @@ class Bot:
             if not ok:
                 done[coin] = done.get(coin, 0.0) + usd
                 s["bk_due"] = s.get("bk_due", 0.0) + usd
+                s.setdefault("skipped", []).append(coin)
                 st.save()
                 report.append(T("alt_skipped", coin=coin, reason=why, amount=money(usd, 2)))
                 continue
