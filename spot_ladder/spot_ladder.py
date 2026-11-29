@@ -215,6 +215,10 @@ TXT = {
     "h_csv_btn": "📄 ملف CSV بكل العمليات",
     "h_csv_cap": "سجل عمليات Spot Ladder حتى {time}",
     "h_csv_fail": "⚠️ تعذّر إرسال ملف السجل. حاول مرة أخرى بعد قليل.",
+    "fix_head": "🛠 تصحيح: عملات المستوى {level} لم تُشترَ فعليًا",
+    "fix_body": "بسبب خطأ في أرقام الأوامر، سجّل البوت مشتريات قديمة لهذه العملات بدل أن يشتريها: {coins} بإجمالي {amount}. هذه العملات بِيعت قبل ذلك، وليست في الحساب الآن.",
+    "fix_next": "صحّح البوت السجل، وألغى أوامر BTC المفتوحة وأعاد وضعها بالمبالغ الصحيحة، ويشتري الآن عملات هذا المستوى بأرقام أوامر جديدة.",
+    "fix_fail": "⚠️ وجد البوت عملات مسجّلة غير موجودة في الحساب، لكن تعذّر إلغاء أمر المستوى {level}. لم يُغيَّر شيء. راجع الأوامر على OKX.",
     "cash_head": "🏦 تغيّر رصيد USDT بدون عملية من البوت",
     "cash_body": "الفرق: {diff} | المتوقع حسب عمليات البوت {exp} | الموجود الآن على OKX {now}",
     "cash_why": "الأسباب المعتادة: تحويل من أو إلى الحساب الفرعي، شراء أو بيع يدوي، استرداد من Earn. البوت يحسب حجم الخطة من الرصيد الجديد تلقائيًا.",
@@ -621,7 +625,11 @@ class OKX:
     def post_order(self, inst, body, cl_id):
         """Send an order once. If the answer is lost (timeout, retry hitting the duplicate client id),
         ask OKX whether the order exists before calling it a failure - never a blind second order."""
-        if self.find(inst, cl_id) is not None:
+        old = self.find(inst, cl_id)
+        if old is not None:
+            age = time.time() - float(old.get("cTime") or 0) / 1000 if old.get("cTime") else 0
+            if age > 6 * 3600:                         # same id as an order from hours ago: NOT this order
+                raise RuntimeError(f"{inst}: client id {cl_id} already used by an older order - nothing sent")
             return
         try:
             self._req("POST", "/api/v5/trade/order", body=body, signed=True)
@@ -1203,6 +1211,7 @@ class Bot:
         st.d["levels"] = {}
         st.d["armed"] = False
         st.d["round_base"] = st.d["spent"]
+        st.d["rid"] = st.d.get("rid", 0) + 1            # new client ids: never reuse an old order's id
         st.d["alerts"] = {k: v for k, v in st.d.get("alerts", {}).items() if not k.startswith(("miss", "alt_"))}
         st.save()
 
@@ -1407,7 +1416,7 @@ class Bot:
         hist.append({"ended": cairo_dt().strftime("%Y-%m-%d %H:%M"), "plan": st.d.get("plan_name", "A"),
                      "b_start": st.d.get("b_start"), "spent": cost, "received": recv, "fills": st.d["fills"],
                      "rounds": st.d.get("rounds", [])})
-        keep = {"history": hist, "sell_n": n, "switch_n": st.d.get("switch_n", 0), "arm_round": st.d["arm_round"],
+        keep = {"history": hist, "rid": st.d.get("rid", 0) + 1, "sell_n": n, "switch_n": st.d.get("switch_n", 0), "arm_round": st.d["arm_round"],
                 "alive": st.d.get("alive"), "summaries_sent": st.d.get("summaries_sent", {}),
                 "b_history": st.d.get("b_history", []), "cash_ref": st.d.get("cash_ref"),
                 "cash_flow": st.d.get("cash_flow", 0.0)}
@@ -1969,7 +1978,7 @@ class Bot:
                 continue
             s["alt_cur"] = coin
             st.save()
-            q, c = self.buy_now(coin, usd, f"A{lv}")
+            q, c = self.buy_now(coin, usd, f"A{st.d.get('rid', 0)}L{self.num(lv)}")
             st.add_fill(coin, q, c, self.num(lv), "alt")
             done[coin] = done.get(coin, 0.0) + c
             s.pop("alt_cur", None)
@@ -1991,7 +2000,7 @@ class Bot:
                 coin, usd = part[0], part[1]
                 if len(part) > 2:                         # already bought before a restart
                     continue
-                q, c = self.buy_now(coin, usd, f"X{lv}")
+                q, c = self.buy_now(coin, usd, f"X{st.d.get('rid', 0)}L{self.num(lv)}")
                 st.add_fill(coin, q, c, self.num(lv), "backup")
                 part.append(c)
                 st.save()
@@ -2042,6 +2051,55 @@ class Bot:
                 st.save()
                 self.tg.send(card(T("target_head", target=money(tgt)), [T("target_body")]))
                 self.tg.send(self.summary(btc, T("target_head", target=money(tgt))[1:]))
+
+    def fix_phantom_alts(self):
+        """One time, for a state saved before order ids were unique per round: alt 'buys' that only re-read an
+        older order with the same id (the coins are not in the account) are removed and bought for real."""
+        st, ex = self.st, self.ex
+        if "rid" in st.d:
+            return
+        bal = ex.balances()
+        if bal is None:
+            st.d["rid"] = st.d.get("rid", 0)
+            st.save()
+            return
+        have = {c[0]: c[1] for c in bal["coins"]}
+        alts = dict(ALTS)
+        bad = {}                                          # coin -> (qty, cost) recorded but not in the account
+        for coin, f in st.d["fills"].items():
+            if coin in alts and f["qty"] > 0 and have.get(coin, 0.0) < f["qty"] * 0.5:
+                bad[coin] = (f["qty"], f["cost"])
+        if not bad:
+            st.d["rid"] = 0
+            st.save()
+            return
+        lvs = [lv for lv, _ in LEVELS if st.lv(lv)["alts"] == "done"
+               and any(c in st.lv(lv).get("alt_done", {}) for c in bad)]
+        btc = ex.ticker("BTC-USDT")[0]
+        fail = self.cancel_open()
+        if fail:
+            self.tg.send(T("fix_fail", level=fail))
+            return
+        for coin, (q, c) in bad.items():
+            st.d["fills"].pop(coin, None)
+            st.d["spent"] -= c
+            st.d["cash_flow"] = st.d.get("cash_flow", 0.0) + c          # that money never left
+            for lv in lvs:
+                st.lv(lv).get("alt_done", {}).pop(coin, None)
+        for lv in lvs:
+            st.lv(lv)["alts"] = "waiting"
+        st.d["rid"] = 1                                   # from now on: new, unique ids
+        st.save()
+        st.record({"side": "fix", "coins": sorted(bad), "usd": sum(c for _, c in bad.values())})
+        names = ", ".join(self.lvname(lv) for lv in lvs) or "-"
+        self.tg.send(card(T("fix_head", level=names), [
+            T("fix_body", coins=", ".join(sorted(bad)), amount=money(sum(c for _, c in bad.values()), 2)),
+            T("fix_next")]))
+        for lv, pct in LEVELS:
+            if lv in lvs:
+                self.alt_step(lv, pct, None if self.is_b() else btc)
+        if self.is_b() or btc <= self.arm_px():
+            self.place_open(ex.ticker("BTC-USDT")[0], forced=True)
 
     def cash_check(self):
         """USDT on OKX vs what the bot's own trades explain. A gap seen twice in a row (one minute apart, so a limit
@@ -2232,6 +2290,12 @@ def main():
 
     if not key_ok:
         key_alert(key_err)
+    if key_ok:
+        try:
+            bot.fix_phantom_alts()
+        except Exception as e:
+            log(f"phantom fix failed: {e}")
+            tg.send(T("error", error=str(e)[:200]))
     targets = [float(x) for x in os.environ.get("LADDER_TARGETS", "80000,100000,115000").split(",") if x.strip()]
     heartbeat_url = os.environ.get("LADDER_HEARTBEAT_URL", "").strip()
     last_key_check = last_beat = 0.0
@@ -2518,7 +2582,7 @@ def selftest():
                                    alt_done={"ETH": 52.0}, alt_cur="ADA")
     bR.alt_step(52600, 0.15)
     ids = [i for i in eR.iocs if "ADA" in i]
-    assert ids and ids[0] == "A52600ADA0", ids       # same client id as the lost order -> OKX dedups it
+    assert ids and ids[0] == "A0L2ADA0", ids       # same client id as the lost order -> OKX dedups it
     assert "ETH" not in sR.d["fills"], "ETH already bought before the crash must not be bought again"
     assert lvR["alts"] == "done" and "alt_cur" not in lvR
     st.d["paused"] = True
@@ -2736,6 +2800,41 @@ def selftest():
     e6, s6, b6, out6 = fresh("s6.json", 500.0)
     e6.px["BTC"] = 48000; b6.tick(48000); b6.tick(48000)
     assert all(s6.lv(lv)["alts"] == "done" for lv, _ in LEVELS) and 490 < s6.d["spent"] <= 500.5, s6.d["spent"]
+    # ---- client ids are unique per round (old bug: a new round re-read the OLD order with the same id)
+    eU, sU, bU, outU = fresh("sU.json", 2600.0)
+    bU.switch_to_b(59000)
+    ids1 = [i for i in eU.iocs if i.startswith("A")]
+    bU.sell_all(); sU.d["paused"] = False
+    bU.switch_to_b(59000)
+    ids2 = [i for i in eU.iocs if i.startswith("A")][len(ids1):]
+    assert ids1 and ids2 and not set(ids1) & set(ids2), (ids1, ids2)
+    class Old(OKX):                                    # an order with this id exists, but from yesterday
+        def __init__(self):
+            super().__init__(False); self.live = True; self.sent = 0
+        def find(self, inst, cl):
+            return {"state": "filled", "cTime": str(int((time.time() - 86400) * 1000))}
+        def _req(self, method, path, params=None, body=None, signed=False):
+            self.sent += 1
+    oo = Old()
+    try:
+        oo.post_order("ETH-USDT", {"x": 1}, "A53400ETH0"); assert False, "old order taken as this one"
+    except RuntimeError as e:
+        assert "older order" in str(e) and oo.sent == 0
+    # one-time repair of a state from the old version: recorded alts that are not in the account
+    eF, sF, bF, outF = fresh("sF.json", 2600.0)
+    bF.switch_to_b(59000)
+    sF.d.pop("rid", None)
+    fake_alts = {c: f["cost"] for c, f in sF.d["fills"].items() if c != "BTC"}
+    spent_before = sF.d["spent"]
+    eF.balances = lambda: {"total_usd": 0.0, "coins": [("BTC", sF.d["fills"]["BTC"]["qty"], 0, 0, 0)]}
+    n0 = len(eF.iocs)
+    bF.fix_phantom_alts()
+    assert sF.d["rid"] == 1 and any("لم تُشترَ فعليًا" in t for t in outF)
+    assert sF.lv(53400)["alts"] == "done" and len(eF.iocs) > n0, "alts bought again, for real"
+    assert all(i.startswith(("A1L", "B")) for i in eF.iocs[n0:] if not i.startswith("B")), eF.iocs[n0:]
+    assert abs(sF.d["spent"] - spent_before) < 1.0, (sF.d["spent"], spent_before)
+    assert sF.d["armed"], "open BTC limits placed again"
+    n1 = len(outF); bF.fix_phantom_alts(); assert len(outF) == n1, "runs once"
     # ---- ledger + outside USDT changes
     eL, sL, bL, outL = fresh("sL.json", 2600.0)
     bL.cash_check()                                          # first read = reference
@@ -2772,7 +2871,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
+          "UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
 
 
 if __name__ == "__main__":
