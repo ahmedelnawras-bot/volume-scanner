@@ -150,7 +150,7 @@ TXT = {
     "s_lvl_detail": "• المستوى {n}:\u200f {parts}",
     "s_lvl_skip": "{coin} مستبعدة",
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
-    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
+    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{slots}  {dot} {coin} · {value} · {pct}",
     "s_slots_legend": "● اشتُريت في المستوى   ○ لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
@@ -197,6 +197,27 @@ TXT = {
     "pb_plana": "↩️ Plan A",
     "pb_halt": "⏹ إيقاف وإلغاء",
     "pb_sell": "🛑 بيع الكل",
+    "pb_hist": "📒 السجل",
+    "h_title": "📒 سجل العمليات",
+    "h_empty": "لا توجد عمليات مسجّلة بعد. يبدأ التسجيل من أول عملية شراء أو بيع بعد هذا التحديث.",
+    "h_now": "🔹 الجولة الحالية ({pname}) · المصروف {spent}",
+    "h_coin": "• {coin} | الكمية {qty} | متوسط الشراء {avg} | التكلفة {cost}",
+    "h_rounds": "🏁 جولات انتهت بالبيع",
+    "h_round": "• {time} | {pname} | التكلفة {cost} | المستلم {recv} | {pnl} ({pct})",
+    "h_total": "📈 إجمالي الربح المحقق: {pnl}",
+    "h_last": "🧾 آخر {n} عمليات",
+    "h_buy": "🟢 {t} | شراء {coin} | {qty} × {price} = {usd}{lvl}",
+    "h_sell": "🔴 {t} | بيع {coin} | {qty} × {price} = {usd}",
+    "h_cash": "🏦 {t} | تغيّر رصيد USDT من خارج البوت | {usd}",
+    "h_plan_b": "🔄 {t} | التحويل إلى Plan B من {start}",
+    "h_plan_a": "🔄 {t} | الرجوع إلى Plan A",
+    "h_lvl": " | المستوى {n}",
+    "h_csv_btn": "📄 ملف CSV بكل العمليات",
+    "h_csv_cap": "سجل عمليات Spot Ladder حتى {time}",
+    "h_csv_fail": "⚠️ تعذّر إرسال ملف السجل. حاول مرة أخرى بعد قليل.",
+    "cash_head": "🏦 تغيّر رصيد USDT بدون عملية من البوت",
+    "cash_body": "الفرق: {diff} | المتوقع حسب عمليات البوت {exp} | الموجود الآن على OKX {now}",
+    "cash_why": "الأسباب المعتادة: تحويل من أو إلى الحساب الفرعي، شراء أو بيع يدوي، استرداد من Earn. البوت يحسب حجم الخطة من الرصيد الجديد تلقائيًا.",
     "disarm_failed": "🚨 ارتفع BTC فوق سعر الإلغاء، لكن تعذّر التأكد من إلغاء أمر الشراء عند المستوى {level}. يواصل البوت متابعته ويحاول الإلغاء كل دقيقة. راجع OKX.",
     "confirm_expired": "⌛ انتهت صلاحية هذا التأكيد (٥ دقائق)، ولم يتغيّر شيء. اختر الأمر مرة أخرى إذا أردت.",
     "alts_resume": "♻️ يستكمل البوت شراء العملات البديلة لمستوى {level} بعد انقطاع، دون تكرار ما اشتراه.",
@@ -316,7 +337,7 @@ TXT = {
     "min_head": "🚨 رصيد USDT أقل من الحد الأدنى للخطة",
     "min_body": "وصل BTC إلى {price}، وهو أقل من سعر التفعيل {arm}. الرصيد المتاح للخطة {have} USDT، والحد الأدنى {min} USDT.",
     "min_next": "لم يضع البوت أي أمر. حوّل {gap} USDT على الأقل إلى الحساب الفرعي، وسيضع البوت الأوامر عند أسعار المستويات المحددة فقط.",
-    "resized_head": "🔄 زاد رصيد USDT، فكبّر البوت أوامر الشراء المفتوحة",
+    "resized_head": "🔄 وجد البوت USDT متاحًا أكثر من المحسوب، فكبّر أوامر الشراء المفتوحة",
     "resized_body": "حجم الخطة الآن {amount}. الأسعار كما هي، والذي تغيّر هو الكميات فقط.",
     "near_paper": "الوضع التجريبي: لا يوجد رصيد حقيقي للتحقق منه.",
     "key_head": "🔑 مفتاح OKX لا يعمل",
@@ -830,6 +851,26 @@ class TG:
             log("telegram send failed: " + str(e).replace(self.tok, "<token>"))   # never print the token
         return None
 
+    def send_document(self, name, data, caption=""):
+        """Send a file (bytes) to the chat. True if Telegram took it."""
+        if not (self.tok and self.chat):
+            return False
+        import uuid
+        bnd = uuid.uuid4().hex
+        body = b""
+        for k, v in (("chat_id", self.chat), ("caption", caption)):
+            body += (f"--{bnd}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").encode()
+        body += (f"--{bnd}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{name}\"\r\n"
+                 f"Content-Type: text/csv\r\n\r\n").encode() + data + f"\r\n--{bnd}--\r\n".encode()
+        try:
+            req = urllib.request.Request(f"https://api.telegram.org/bot{self.tok}/sendDocument", data=body,
+                                         headers={"Content-Type": f"multipart/form-data; boundary={bnd}"})
+            urllib.request.urlopen(req, timeout=30).read()
+            return True
+        except Exception as e:
+            log("telegram document failed: " + str(e).replace(self.tok, "<token>"))
+            return False
+
     def delete(self, msg_id):
         if not (self.tok and self.chat and msg_id):
             return
@@ -861,7 +902,7 @@ class TG:
             log("telegram edit failed: " + str(e).replace(self.tok, "<token>"))
             return False
 
-    MENU = [("panel", "🎛 لوحة التحكم"), ("help", "❓ المساعدة")]     # the rest work when typed (see /help)
+    MENU = [("panel", "🎛 لوحة التحكم"), ("history", "📒 سجل العمليات"), ("help", "❓ المساعدة")]     # the rest work when typed (see /help)
 
     def set_menu(self):
         """The commands list behind Telegram's "Menu" button (next to the message box) - replaces the big buttons."""
@@ -878,7 +919,8 @@ class TG:
             log("telegram menu failed: " + str(e).replace(self.tok, "<token>"))
 
     PANEL_CMDS = {"p_refresh": "/panel_refresh", "p_full": "/status", "p_stop": "/stop", "p_resume": "/resume",
-                  "p_planb": "/planb", "p_plana": "/plana", "p_halt": "/halt", "p_sell": "/sellall"}
+                  "p_planb": "/planb", "p_plana": "/plana", "p_halt": "/halt", "p_sell": "/sellall",
+                  "p_hist": "/history"}
 
     def commands(self, wait=0):
         """New commands. wait > 0 = long polling: Telegram answers the moment a message/button arrives."""
@@ -955,11 +997,50 @@ class State:
         json.dump(self.d, open(tmp, "w", encoding="utf-8"), indent=1)
         os.replace(tmp, self.path)
 
-    def add_fill(self, coin, qty, cost):
+    def add_fill(self, coin, qty, cost, level=None, kind=""):
         f = self.d["fills"].setdefault(coin, {"qty": 0.0, "cost": 0.0})
         f["qty"] += qty
         f["cost"] += cost
         self.d["spent"] += cost
+        self.d["cash_flow"] = self.d.get("cash_flow", 0.0) - cost       # USDT really paid (fees included)
+        if qty > 0:
+            self.record({"side": "buy", "coin": coin, "qty": qty, "price": cost / qty, "usd": cost,
+                         "plan": self.d.get("plan_name", "A"), "level": level, "kind": kind})
+
+    # ---- ledger: every buy / sell / outside USDT change, kept forever (own Redis key or .jsonl file)
+    def _lpath(self):
+        return os.path.splitext(self.path)[0] + "_ledger.jsonl"
+
+    def record(self, rec):
+        rec = dict(rec, ts=round(time.time()), t=cairo_dt().strftime("%Y-%m-%d %H:%M"))
+        line = json.dumps(rec, ensure_ascii=False)
+        try:
+            if self.r is not None:
+                self.r.rpush(self.key + ":ledger", line)
+            else:
+                with open(self._lpath(), "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
+        except Exception as e:                            # a log line must never stop a trade
+            log(f"ledger write failed: {e}")
+
+    def ledger(self):
+        try:
+            if self.r is not None:
+                rows = self.r.lrange(self.key + ":ledger", 0, -1)
+            elif os.path.exists(self._lpath()):
+                rows = open(self._lpath(), encoding="utf-8").read().splitlines()
+            else:
+                rows = []
+        except Exception as e:
+            log(f"ledger read failed: {e}")
+            rows = []
+        out = []
+        for x in rows:
+            try:
+                out.append(json.loads(x))
+            except Exception:
+                pass
+        return out
 
 
 class Bot:
@@ -1080,7 +1161,7 @@ class Bot:
             s["btc"] = "waiting"
         if q > 0:
             s["btc_qty"], s["btc_cost"] = q, q * avg
-            st.add_fill("BTC", q, q * avg)
+            st.add_fill("BTC", q, q * avg, self.num(lv), "limit")
         st.save()
         return True
 
@@ -1193,6 +1274,7 @@ class Bot:
         st.save()
         rows = [T("b_level_line", px=money(self.px(lv)), orig=money(lv), amount=money(self.alloc_of(lv, p)))
                 for lv, p in LEVELS]
+        st.record({"side": "plan", "plan": "B", "start": start, "budget": plan})
         self.tg.send(card(T("b_done_head"), [T("b_done_body", start=money(start))] + [item(x) for x in rows]))
         self.instant_buy(base)
         now_px = ex.ticker("BTC-USDT")[0]
@@ -1225,7 +1307,7 @@ class Bot:
             st.save()
             self.tg.send(T("b_instant_none", price=money(self.px(lv))))
             return
-        st.add_fill("BTC", q, c)
+        st.add_fill("BTC", q, c, self.num(lv), "instant")
         s["btc_qty"], s["btc_cost"] = s["prev_qty"] + q, s["prev_cost"] + c
         s["btc"] = "filled" if c >= usd * 0.97 else "filled (partial)"
         st.save()
@@ -1306,6 +1388,10 @@ class Bot:
                     break
             recv += got_c
             if got_q > 0:
+                st.d["cash_flow"] = st.d.get("cash_flow", 0.0) + got_c
+                st.record({"side": "sell", "coin": coin, "qty": got_q, "price": got_c / got_q, "usd": got_c,
+                           "plan": st.d.get("plan_name", "A")})
+                st.save()
                 lines.append(T("sell_line", coin=coin, qty=qfmt(got_q), price=pfmt(got_c / got_q), amount=money(got_c, 2)))
             if rest > 0 and rest * (got_c / got_q if got_q else 0) >= 0.5 or (rest > 0 and got_q == 0):
                 left.append(T("sell_left", coin=coin, qty=qfmt(rest),
@@ -1315,13 +1401,16 @@ class Bot:
         if cost > 0:
             msg.append(T("sell_pnl", cost=money(cost, 2), pnl=f"{recv - cost:+,.2f}$", pct=pct(100 * (recv / cost - 1))))
         # archive this run and start Plan A again, paused
+        st.record({"side": "round_end", "plan": st.d.get("plan_name", "A"), "spent": cost, "received": recv,
+                   "pnl": recv - cost})
         hist = st.d.setdefault("history", [])
         hist.append({"ended": cairo_dt().strftime("%Y-%m-%d %H:%M"), "plan": st.d.get("plan_name", "A"),
                      "b_start": st.d.get("b_start"), "spent": cost, "received": recv, "fills": st.d["fills"],
                      "rounds": st.d.get("rounds", [])})
         keep = {"history": hist, "sell_n": n, "switch_n": st.d.get("switch_n", 0), "arm_round": st.d["arm_round"],
                 "alive": st.d.get("alive"), "summaries_sent": st.d.get("summaries_sent", {}),
-                "b_history": st.d.get("b_history", [])}
+                "b_history": st.d.get("b_history", []), "cash_ref": st.d.get("cash_ref"),
+                "cash_flow": st.d.get("cash_flow", 0.0)}
         st.d.clear()
         st.d.update({"levels": {}, "fills": {}, "spent": 0.0, "paused": True, "alerts": {}, "armed": False,
                      "plan_name": "A"}, **keep)
@@ -1353,6 +1442,7 @@ class Bot:
             st.d.pop(k, None)
         st.d["plan_name"] = "A"
         st.save()
+        st.record({"side": "plan", "plan": "A"})
         self.tg.send(B(T("a_done", arm=money(self.arm))))
 
     # ---- plan size: from the USDT in the sub-account, clamped to [min_plan, max_plan]
@@ -1451,7 +1541,7 @@ class Bot:
         L = lambda k: TXT[k]
         buttons = [[(L("pb_refresh"), "p_refresh"), (L("pb_full"), "p_full")],
                    [(L("pb_stop"), "p_stop"), (L("pb_resume"), "p_resume")],
-                   [(L("pb_plana"), "p_plana") if self.is_b() else (L("pb_planb"), "p_planb")],
+                   [(L("pb_plana"), "p_plana") if self.is_b() else (L("pb_planb"), "p_planb"), (L("pb_hist"), "p_hist")],
                    [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")]]
         return text, buttons
 
@@ -1744,7 +1834,7 @@ class Bot:
             state, q, avg = ex.limit_state("BTC-USDT", s["btc_id"], btc)
             if state == "filled":
                 s["btc"], s["btc_qty"], s["btc_cost"] = "filled", q, q * avg
-                st.add_fill("BTC", q, q * avg)
+                st.add_fill("BTC", q, q * avg, self.num(lv), "limit")
                 st.save()
                 self.tg.send(card(T("filled_head", level=self.lvname(lv)), [
                     T("filled_body", qty=qfmt(q), price=money(avg, 1), amount=money(q * avg, 2)),
@@ -1753,7 +1843,7 @@ class Bot:
                 s["btc"] = "waiting"
                 if q > 0:
                     s["btc"], s["btc_qty"], s["btc_cost"] = "filled (partial)", q, q * avg
-                    st.add_fill("BTC", q, q * avg)
+                    st.add_fill("BTC", q, q * avg, self.num(lv), "limit")
                 st.save()
                 self.tg.send(card(T("gone_head", level=self.lvname(lv)), [T("gone_partial" if q > 0 else "gone_again")]))
         # more USDT arrived while orders are open -> bigger orders at the SAME prices
@@ -1880,7 +1970,7 @@ class Bot:
             s["alt_cur"] = coin
             st.save()
             q, c = self.buy_now(coin, usd, f"A{lv}")
-            st.add_fill(coin, q, c)
+            st.add_fill(coin, q, c, self.num(lv), "alt")
             done[coin] = done.get(coin, 0.0) + c
             s.pop("alt_cur", None)
             st.save()                                     # fill + record in ONE save
@@ -1902,7 +1992,7 @@ class Bot:
                 if len(part) > 2:                         # already bought before a restart
                     continue
                 q, c = self.buy_now(coin, usd, f"X{lv}")
-                st.add_fill(coin, q, c)
+                st.add_fill(coin, q, c, self.num(lv), "backup")
                 part.append(c)
                 st.save()
                 report.append(T("backup_bought", coin=coin, qty=qfmt(q),
@@ -1952,6 +2042,93 @@ class Bot:
                 st.save()
                 self.tg.send(card(T("target_head", target=money(tgt)), [T("target_body")]))
                 self.tg.send(self.summary(btc, T("target_head", target=money(tgt))[1:]))
+
+    def cash_check(self):
+        """USDT on OKX vs what the bot's own trades explain. A gap seen twice in a row (one minute apart, so a limit
+        that filled between two reads is not mistaken for it) = money moved from outside: tell + log it."""
+        st = self.st
+        if st.d.get("paused") or st.d.get("selling") or st.d.get("switching"):
+            return
+        v = self.ex.usdt_total()
+        if v is None:
+            return
+        ref, flow = st.d.get("cash_ref"), st.d.get("cash_flow", 0.0)
+        if ref is None:
+            st.d["cash_ref"], st.d["cash_flow"] = v, 0.0
+            st.save()
+            return
+        exp = ref + flow
+        diff = v - exp
+        if abs(diff) < 5:
+            if flow or abs(v - ref) >= 0.01 or "cash_sus" in st.d:
+                st.d["cash_ref"], st.d["cash_flow"] = v, 0.0
+                st.d.pop("cash_sus", None)
+                st.save()
+            return
+        sus = st.d.get("cash_sus")
+        if sus is None or abs(sus - diff) > 1:
+            st.d["cash_sus"] = diff                          # wait one more read before saying anything
+            st.save()
+            return
+        st.record({"side": "cash", "usd": diff, "expected": exp, "now": v})
+        st.d["cash_ref"], st.d["cash_flow"] = v, 0.0
+        st.d.pop("cash_sus", None)
+        st.save()
+        self.tg.send(card(T("cash_head"), [T("cash_body", diff=f"{diff:+,.2f}$", exp=money(exp, 2), now=money(v, 2)),
+                                           I(T("cash_why"))]))
+
+    def history_text(self, last_n=12):
+        st = self.st
+        rows = st.ledger()
+        out = [B(RLM + TXT["h_title"])]
+        held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
+        if held:
+            out += ["", B(T("h_now", pname="Plan " + st.d.get("plan_name", "A"), spent=money(st.d["spent"], 2)))]
+            out += [item(T("h_coin", coin=c, qty=qfmt(f["qty"]), avg=pfmt(f["cost"] / f["qty"]),
+                           cost=money(f["cost"], 2))) for c, f in held]
+        ends = [h for h in st.d.get("history", []) if h.get("spent") or h.get("received")]
+        if ends:
+            out += ["", B(T("h_rounds"))]
+            tot = 0.0
+            for h in ends[-8:]:
+                sp, rc = h.get("spent", 0.0), h.get("received", 0.0)
+                tot += rc - sp
+                out.append(item(T("h_round", time=h.get("ended", ""), pname="Plan " + h.get("plan", "A"),
+                                  cost=money(sp, 2), recv=money(rc, 2), pnl=f"{rc - sp:+,.2f}$",
+                                  pct=pct(100 * (rc / sp - 1)) if sp else "0.0%")))
+            out.append(B(T("h_total", pnl=f"{sum(h.get('received', 0) - h.get('spent', 0) for h in ends):+,.2f}$")))
+        ev = [r for r in rows if r.get("side") in ("buy", "sell", "cash", "plan")][-last_n:]
+        if ev:
+            out += ["", B(T("h_last", n=len(ev)))]
+            for r in reversed(ev):
+                t = r.get("t", "")
+                if r["side"] == "buy":
+                    lvl = T("h_lvl", n=r["level"]) if r.get("level") else ""
+                    out.append(T("h_buy", t=t, coin=r["coin"], qty=qfmt(r["qty"]), price=pfmt(r["price"]),
+                                 usd=money(r["usd"], 2), lvl=lvl))
+                elif r["side"] == "sell":
+                    out.append(T("h_sell", t=t, coin=r["coin"], qty=qfmt(r["qty"]), price=pfmt(r["price"]),
+                                 usd=money(r["usd"], 2)))
+                elif r["side"] == "cash":
+                    out.append(T("h_cash", t=t, usd=f"{r['usd']:+,.2f}$"))
+                elif r.get("plan") == "B":
+                    out.append(T("h_plan_b", t=t, start=money(r.get("start") or 0)))
+                else:
+                    out.append(T("h_plan_a", t=t))
+        if not held and not ends and not ev:
+            out += ["", T("h_empty")]
+        return "\n".join(out)
+
+    def history_csv(self):
+        import csv, io
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        cols = ["t", "side", "plan", "level", "kind", "coin", "qty", "price", "usd", "spent", "received", "pnl",
+                "start", "expected", "now"]
+        w.writerow(cols)
+        for r in self.st.ledger():
+            w.writerow([r.get(c, "") for c in cols])
+        return ("\ufeff" + buf.getvalue()).encode("utf-8")      # BOM: Excel opens Arabic/UTF-8 correctly
 
     def tick(self, btc):
         if self.st.d.pop("selling", None):
@@ -2117,6 +2294,12 @@ def main():
                 tg.send(T("paused") if st.d.get("paused") else T("already_on"))
             elif cmd == "/help":
                 tg.send(T("help"))
+            elif cmd == "/history":
+                tg.send(bot.history_text(), inline=[[(TXT["h_csv_btn"], "h_csv")]])
+            elif cmd == "cb:h_csv":
+                if not tg.send_document(f"spot_ladder_{cairo_dt().strftime('%Y%m%d_%H%M')}.csv", bot.history_csv(),
+                                        T("h_csv_cap", time=cairo_dt().strftime("%Y-%m-%d %H:%M"))):
+                    tg.send(T("h_csv_fail"))
             elif cmd in ("/status", "/start"):
                 tg.send(bot.summary(ex.ticker("BTC-USDT")[0]))
             elif cmd == "/planb":
@@ -2219,6 +2402,7 @@ def main():
             if key_ok:
                 bot.near_check(btc)
                 bot.tick(btc)
+                bot.cash_check()
                 bot.target_check(btc, targets)
 
             t = cairo_dt()
@@ -2343,7 +2527,7 @@ def selftest():
     assert "متوقف" in tg.status_line() and keyboard(True)["keyboard"][0][1]["text"] == BTN_OFF_NOW
     st.d["paused"] = False
     assert "مفعّل" in tg.status_line() and keyboard(False)["keyboard"][0][2]["text"] == BTN_ON_NOW
-    assert [c for c, _ in TG.MENU] == ["panel", "help"]
+    assert [c for c, _ in TG.MENU] == ["panel", "history", "help"]
     assert pfmt(0.0000033439) == "0.000003344" and pfmt(59259.2) == "59,259" and pfmt(9.026) == "9.026"
     assert heavy("59,442$") == "𝟱𝟵,𝟰𝟰𝟮$"
     assert dot_pct(-0.01) == ("⚪", "0.0%") and dot_pct(1.26)[1] == "+1.3%"
@@ -2400,7 +2584,7 @@ def selftest():
     assert abs(a2 - 2900 * 0.15 / 0.90) < 2 and s4.lv(52600)["btc_id"] != old_id, (a2, s4.lv(52600))
     assert e4.paper_limits[s4.lv(52600)["btc_id"]][1] == 52600, "resize must keep the price"
     assert e4.paper_limits[old_id][3] == "canceled"
-    assert any("كبّر البوت" in t for t in out4)
+    assert any("فكبّر أوامر الشراء" in t for t in out4)
     n_msgs = len(out4); b4.tick(53300); assert len(out4) == n_msgs, "no resize when nothing changed"
     e5, s5, b5, out5 = fresh("s5.json", 10000.0)
     e5.px["BTC"] = 54000; b5.tick(54000)
@@ -2552,6 +2736,35 @@ def selftest():
     e6, s6, b6, out6 = fresh("s6.json", 500.0)
     e6.px["BTC"] = 48000; b6.tick(48000); b6.tick(48000)
     assert all(s6.lv(lv)["alts"] == "done" for lv, _ in LEVELS) and 490 < s6.d["spent"] <= 500.5, s6.d["spent"]
+    # ---- ledger + outside USDT changes
+    eL, sL, bL, outL = fresh("sL.json", 2600.0)
+    bL.cash_check()                                          # first read = reference
+    bL.switch_to_b(59000)                                    # bot buys: explained by its own flow
+    bL.cash_check(); bL.cash_check()
+    assert not any("بدون عملية من البوت" in t for t in outL), "own trades are not 'outside' changes"
+    led = sL.ledger()
+    assert any(r["side"] == "buy" and r["coin"] == "BTC" and r["level"] == 1 and r["kind"] == "instant" for r in led)
+    assert any(r["side"] == "buy" and r["coin"] == "ETH" and r["kind"] == "alt" for r in led)
+    assert any(r["side"] == "plan" and r["plan"] == "B" for r in led)
+    eL.bal += 104.0                                          # money appears from outside
+    bL.cash_check()
+    assert not any("بدون عملية من البوت" in t for t in outL), "one read is not enough (a limit may have filled)"
+    bL.cash_check()
+    assert sum("بدون عملية من البوت" in t for t in outL) == 1 and any("+104.00$" in t for t in outL)
+    bL.cash_check(); bL.cash_check()
+    assert sum("بدون عملية من البوت" in t for t in outL) == 1, "told once"
+    assert any(r["side"] == "cash" and abs(r["usd"] - 104) < 1e-6 for r in sL.ledger())
+    h = re.sub("[\u200e\u200f]", "", bL.history_text())
+    assert "سجل العمليات" in h and "شراء BTC" in h and "المستوى 1" in h and "من خارج البوت" in h
+    bL.sell_all()
+    led = sL.ledger()
+    assert any(r["side"] == "sell" for r in led) and led[-1]["side"] == "round_end"
+    print(bL.history_text())
+    assert "جولات انتهت بالبيع" in bL.history_text() and "إجمالي الربح المحقق" in bL.history_text()
+    csv_txt = bL.history_csv().decode("utf-8-sig")
+    assert csv_txt.splitlines()[0].startswith("t,side,plan") and len(csv_txt.splitlines()) == len(led) + 1
+    assert "cash_ref" in sL.d, "sell keeps the cash reference"
+    print(bL.history_text())
     print()
     print(bot.summary(48000))
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, ADA pump -> 60/40 BTC/ETH backup, "
@@ -2559,7 +2772,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
+          "LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
 
 
 if __name__ == "__main__":
