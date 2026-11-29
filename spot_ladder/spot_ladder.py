@@ -109,10 +109,10 @@ TXT = {
     "b_instant_none": "⚠️ لم يُنفَّذ الشراء الفوري. سيضع البوت أمر شراء محددًا عند {price}.",
     "b_nofund": "⚠️ رصيد USDT المتاح لا يكفي للشراء الفوري. سيضع البوت أمر الشراء عند {price} بعد توفّر الرصيد.",
     "b_failed_head": "🚨 تعذّر التحويل إلى Plan B",
-    "b_failed_body": "لم يتمكن البوت من التأكد من إلغاء أمر شراء BTC عند {level}. لم يرسل البوت أي أمر جديد، وما زالت الخطة النشطة Plan A.",
+    "b_failed_body": "لم يتمكن البوت من التأكد من إلغاء أمر شراء BTC عند المستوى {level}. لم يرسل البوت أي أمر جديد، وما زالت الخطة النشطة Plan A.",
     "b_failed_next": "راجع الأوامر المفتوحة على OKX، ثم اختر «🔄 التحويل إلى Plan B» من القائمة مرة أخرى.",
     "a_failed_head": "🚨 تعذّر الرجوع إلى Plan A",
-    "a_failed_body": "لم يتمكن البوت من التأكد من إلغاء أمر شراء BTC عند {level}. ما زالت الخطة النشطة Plan B.",
+    "a_failed_body": "لم يتمكن البوت من التأكد من إلغاء أمر شراء BTC عند المستوى {level}. ما زالت الخطة النشطة Plan B.",
     "a_failed_next": "راجع الأوامر المفتوحة على OKX، ثم اختر «↩️ الرجوع إلى Plan A» من القائمة مرة أخرى.",
     "b_min": "⚠️ لا يمكن التحويل: رصيد USDT أقل من الحد الأدنى للخطة ({min}).",
     "b_all_done": "ℹ️ اكتملت كل مستويات الشراء، ولا يوجد ما يُحوَّل.",
@@ -127,11 +127,11 @@ TXT = {
     "s_btc": "🟠 BTC الآن: {price} · {dot} {pct} خلال ٢٤ ساعة",
     "h_price": "🪙 \u200e₿ BTC   {price}",
     "h_chg": "{dot} {pct} خلال آخر ٢٤ ساعة",
-    "s_next": "📍 أقرب مستوى شراء: {level} ({pct})",
+    "s_next": "📍 أقرب مستوى شراء: المستوى {n} · {price} ({pct})",
     "s_arm": "🎯 تُوضع أوامر الشراء عند {arm} ({pct})",
     "s_disarm": "↩️ تُلغى الأوامر المفتوحة إذا ارتفع BTC فوق {disarm}",
     "s_done": "💰 المنفَّذ {spent} من {plan} ({pct})",
-    "s_level": "{icon} {level} · {amount} · {state}",
+    "s_level": "{icon} المستوى {n} · {price} · {amount} · {state}",
     "ss_waiting": "لم يصل السعر",
     "ss_placed": "أمر مفتوح",
     "ss_done": "تم",
@@ -149,7 +149,7 @@ TXT = {
     "halt_note": "يتوقف الشراء، وتُلغى أوامر BTC المفتوحة على OKX ويعود رصيدها متاحًا. لا يُباع أي شيء. للتشغيل لاحقًا اختر «▶️ تشغيل الشراء» من القائمة.",
     "yes_halt": "نعم، أوقف وألغِ",
     "halt_done": "⏹ تم إيقاف الخطة وإلغاء أوامر الشراء المفتوحة. لم يُبع أي شيء.",
-    "halt_failed": "🚨 أُوقف الشراء، لكن تعذّر التأكد من إلغاء أمر الشراء عند {level}. راجع الأوامر على OKX.",
+    "halt_failed": "🚨 أُوقف الشراء، لكن تعذّر التأكد من إلغاء أمر الشراء عند المستوى {level}. راجع الأوامر على OKX.",
     "sell_head": "🛑 بيع كل العملات وإيقاف الخطة",
     "sell_list": "سيبيع البوت كل العملات في الحساب الفرعي مقابل USDT، بما فيها المشتريات اليدوية:",
     "sell_item": "• {coin} · {qty} ≈ {amount}",
@@ -185,7 +185,7 @@ TXT = {
     "pb_plana": "↩️ Plan A",
     "pb_halt": "⏹ إيقاف وإلغاء",
     "pb_sell": "🛑 بيع الكل",
-    "disarm_failed": "🚨 ارتفع BTC فوق سعر الإلغاء، لكن تعذّر التأكد من إلغاء أمر الشراء عند {level}. يواصل البوت متابعته ويحاول الإلغاء كل دقيقة. راجع OKX.",
+    "disarm_failed": "🚨 ارتفع BTC فوق سعر الإلغاء، لكن تعذّر التأكد من إلغاء أمر الشراء عند المستوى {level}. يواصل البوت متابعته ويحاول الإلغاء كل دقيقة. راجع OKX.",
     "confirm_expired": "⌛ انتهت صلاحية هذا التأكيد (٥ دقائق)، ولم يتغيّر شيء. اختر الأمر مرة أخرى إذا أردت.",
     "alts_resume": "♻️ يستكمل البوت شراء العملات البديلة لمستوى {level} بعد انقطاع، دون تكرار ما اشتراه.",
     "base_line": "💼 الميزانية الأساسية {base} | حجم الخطة الآن {plan} | {diff}",
@@ -277,7 +277,7 @@ TXT = {
     "nofund_next": "لم يضع البوت أي أمر. حوّل USDT إلى الحساب الفرعي ليضع البوت أوامر الشراء عند أسعار المستويات المحددة فقط.",
     "missed_head": "🚨 وصل BTC إلى مستوى {level} دون تنفيذ الشراء",
     "missed_body": "وصل السعر إلى هذا المستوى قبل توفّر رصيد USDT الكافي، فلم يكن هناك أمر شراء مفتوح.",
-    "missed_next": "بعد إضافة الرصيد، ينتظر البوت عودة BTC إلى {level} للشراء. لن يشتري بسعر أعلى.",
+    "missed_next": "بعد إضافة الرصيد، ينتظر البوت عودة BTC إلى المستوى {level} للشراء. لن يشتري بسعر أعلى.",
     "funded": "✔️ رصيد USDT كافٍ الآن. يضع البوت أوامر شراء BTC عند أسعار المستويات المحددة فقط.",
     "altfund_head": "🚨 رصيد USDT لا يكفي لشراء العملات البديلة",
     "altfund_body": "تم شراء BTC عند مستوى {level}. شراء العملات البديلة يحتاج إلى {amount} USDT، والرصيد المتاح أقل من ذلك.",
@@ -567,6 +567,20 @@ class OKX:
         last, op = float(t["last"]), float(t.get("open24h") or 0)
         return last, float(t["askPx"] or t["last"]), (last / op - 1) if op else 0.0
 
+    def price_limit(self, inst):
+        """(highest buy price, lowest sell price) OKX accepts right now; (None, None) if unknown."""
+        try:
+            d = self._req("GET", "/api/v5/public/price-limit", {"instId": inst})[0]
+            return float(d.get("buyLmt") or 0) or None, float(d.get("sellLmt") or 0) or None
+        except Exception:
+            return None, None
+
+    @staticmethod
+    def band_from_error(err):
+        """OKX 51137/51138 say 'The highest price limit for the buy leg is 1,615.98' -> 1615.98."""
+        m = re.search(r"(?:5113[6-9]).*?is ([\d,]+\.?\d*)", str(err))
+        return float(m.group(1).replace(",", "").rstrip(".")) if m else None
+
     def bid(self, inst):
         t = self._req("GET", "/api/v5/market/ticker", {"instId": inst})[0]
         return float(t.get("bidPx") or t["last"])
@@ -718,8 +732,17 @@ class OKX:
     def buy_ioc(self, inst, px, sz, cl_id):
         if not self.live:
             return sz, px
-        self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
-                               "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
+        try:
+            self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
+                                   "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
+        except RuntimeError as e:                    # above OKX's price band: resend once at the band
+            lim = self.band_from_error(e)
+            if not lim or lim >= px:
+                raise
+            px = floor_to(lim, self.inst(inst)[2])
+            log(f"{cl_id}: above OKX price band -> retry at {px}")
+            self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
+                                   "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
         for _ in range(10):
             time.sleep(0.7)
             o = self.find(inst, cl_id)
@@ -948,6 +971,13 @@ class Bot:
             return self.st.d.get("b_px", {}).get(str(lv), lv)
         return lv
 
+    def num(self, lv):
+        return [x for x, _ in LEVELS].index(lv) + 1
+
+    def lvname(self, lv):
+        """'2 (58,371$)' - level number + its price in the active plan."""
+        return f"{self.num(lv)} ({money(self.px(lv))})"
+
     def arm_px(self):
         return self.st.d["b_start"] if self.is_b() else self.arm
 
@@ -1001,7 +1031,7 @@ class Bot:
         st = self.st
         for lv, pct in LEVELS:
             if st.lv(lv)["btc"] in ("placed", "placing") and not self.cancel_level(lv):
-                return money(self.px(lv))
+                return self.lvname(lv)
         st.d["armed"] = False
         st.save()
         return ""
@@ -1088,10 +1118,10 @@ class Bot:
         s["btc_qty"], s["btc_cost"] = s["prev_qty"] + q, s["prev_cost"] + c
         s["btc"] = "filled" if c >= usd * 0.97 else "filled (partial)"
         st.save()
-        msg = [T("b_instant", qty=fmt(round(q, 8)), price=money(c / q, 1), amount=money(c, 2))]
+        msg = [T("b_instant", qty=qfmt(q), price=money(c / q, 1), amount=money(c, 2))]
         if s["btc"] == "filled (partial)":
             msg.append(T("b_instant_partial", amount=money(c, 2), wanted=money(usd, 2)))
-        self.tg.send(card(T("filled_head", level=money(self.px(lv))), msg))
+        self.tg.send(card(T("filled_head", level=self.lvname(lv)), msg))
 
     def halt(self):
         """Pause + cancel the resting BTC limits. Nothing is sold."""
@@ -1153,6 +1183,10 @@ class Bot:
                 if sz < mn:
                     break
                 px = floor_to(ex.bid(inst) * 0.99, tick) or tick          # never below 1% under the best bid
+                if ex.live:
+                    _, lo = ex.price_limit(inst)                          # ... nor below OKX's price band
+                    if lo and lo > px:
+                        px = lo
                 q, avg = ex.sell_ioc(inst, px, sz, f"S{n}{coin}{attempt}"[:32])
                 got_q += q
                 got_c += q * avg
@@ -1267,7 +1301,7 @@ class Bot:
                  B(T("status_off" if st.d.get("paused") else "status_on") + self.label()[1])]
         nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
         if nxt:
-            lines.append(T("s_next", level=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / last - 1))))
+            lines.append(T("s_next", n=self.num(nxt[0]), price=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / last - 1))))
         if not st.d["armed"] and nxt:
             lines.append(T("panel_arm", arm=money(self.arm_px()), pct=pct(100 * (self.arm_px() / last - 1))))
         spent = st.d["spent"]
@@ -1355,7 +1389,7 @@ class Bot:
             q = []
             nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
             if nxt:
-                q.append(T("s_next", level=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / btc - 1))))
+                q.append(T("s_next", n=self.num(nxt[0]), price=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / btc - 1))))
             q.append(T("s_disarm", disarm=money(self.disarm_px())) if st.d["armed"] else
                      T("s_arm", arm=money(self.arm_px()), pct=pct(100 * (self.arm_px() / btc - 1))))
             out += ["", "\n".join(q)]
@@ -1386,7 +1420,7 @@ class Bot:
                 key = "ss_placed"
             else:
                 key = "ss_waiting"
-            rows.append(T("s_level", icon=icons.get(b, "⛔"), level=money(self.px(lv)),
+            rows.append(T("s_level", icon=icons.get(b, "⛔"), n=self.num(lv), price=money(self.px(lv)),
                           amount=money(s_.get("alloc") or p * show_plan), state=_ltr(html.escape(TXT[key], quote=False))))
         levels_block = ["", B(T("levels_head")), "\n".join(rows)]
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
@@ -1510,8 +1544,8 @@ class Bot:
                     T("min_next", gap=f"{self.min_plan - plan:,.0f}")]))
                 for lv, pct in open_lv:
                     if btc <= self.px(lv):
-                        self.once_alert(f"miss{lv}", card(T("missed_head", level=money(self.px(lv))), [
-                            T("missed_body"), T("missed_next", level=money(self.px(lv)))]))
+                        self.once_alert(f"miss{lv}", card(T("missed_head", level=self.lvname(lv)), [
+                            T("missed_body"), T("missed_next", level=self.lvname(lv))]))
                 return
             need = sum(alloc[lv] * BTC_W for lv, pct in open_lv if st.lv(lv)["btc"] == "waiting")
             if ex.usdt() < need * 0.995:
@@ -1521,8 +1555,8 @@ class Bot:
                     T("nofund_next")]))
                 for lv, pct in open_lv:
                     if btc <= self.px(lv):
-                        self.once_alert(f"miss{lv}", card(T("missed_head", level=money(self.px(lv))), [
-                            T("missed_body"), T("missed_next", level=money(self.px(lv)))]))
+                        self.once_alert(f"miss{lv}", card(T("missed_head", level=self.lvname(lv)), [
+                            T("missed_body"), T("missed_next", level=self.lvname(lv))]))
                 return
             if st.d.pop("unfunded", False):
                 self.tg.send(B(T("funded")))
@@ -1544,7 +1578,7 @@ class Bot:
                 ex.place_limit("BTC-USDT", self.px(lv), sz, s["btc_id"])
                 s["btc"] = "placed"
                 st.save()
-                placed.append(T("placed_line", level=money(self.px(lv)), qty=fmt(sz), amount=money(sz * self.px(lv), 2)))
+                placed.append(T("placed_line", level=self.lvname(lv), qty=fmt(sz), amount=money(sz * self.px(lv), 2)))
             st.d["armed"] = True
             st.d["plan"] = plan
             self._last_resize = time.time()
@@ -1571,8 +1605,8 @@ class Bot:
                 s["btc"], s["btc_qty"], s["btc_cost"] = "filled", q, q * avg
                 st.add_fill("BTC", q, q * avg)
                 st.save()
-                self.tg.send(card(T("filled_head", level=money(self.px(lv))), [
-                    T("filled_body", qty=fmt(round(q, 8)), price=money(avg, 1), amount=money(q * avg, 2)),
+                self.tg.send(card(T("filled_head", level=self.lvname(lv)), [
+                    T("filled_body", qty=qfmt(q), price=money(avg, 1), amount=money(q * avg, 2)),
                     I(T("filled_next"))]))
             elif state in ("canceled", "missing", "mmp_canceled"):
                 s["btc"] = "waiting"
@@ -1580,7 +1614,7 @@ class Bot:
                     s["btc"], s["btc_qty"], s["btc_cost"] = "filled (partial)", q, q * avg
                     st.add_fill("BTC", q, q * avg)
                 st.save()
-                self.tg.send(card(T("gone_head", level=money(self.px(lv))), [T("gone_partial" if q > 0 else "gone_again")]))
+                self.tg.send(card(T("gone_head", level=self.lvname(lv)), [T("gone_partial" if q > 0 else "gone_again")]))
         # more USDT arrived while orders are open -> bigger orders at the SAME prices
         if btc < self.disarm_px() and time.time() - self._last_resize >= self.resize_every:
             self._last_resize = time.time()
@@ -1621,7 +1655,7 @@ class Bot:
             ex.place_limit("BTC-USDT", self.px(lv), sz, s["btc_id"])
             s["btc"] = "placed"
             st.save()
-            lines.append(item(T("placed_line", level=money(self.px(lv)), qty=fmt(sz), amount=money(sz * self.px(lv), 2))))
+            lines.append(item(T("placed_line", level=self.lvname(lv), qty=fmt(sz), amount=money(sz * self.px(lv), 2))))
         st.d["plan"] = plan
         st.save()
         if lines:
@@ -1637,6 +1671,10 @@ class Bot:
             lot, mn, tick, _ = self.ex.inst(inst)
             _, ask, _ = self.ex.ticker(inst)
             px = floor_to(ask * (1 + self.slip), tick) or ask
+            if self.ex.live:
+                hi, _ = self.ex.price_limit(inst)          # OKX rejects buys above its price band
+                if hi and hi < px:
+                    px = floor_to(hi, tick)
             sz = floor_to(left / px, lot)
             if sz < mn:
                 break
@@ -1664,23 +1702,23 @@ class Bot:
         if st.d["spent"] + need > self.max_plan * 1.001:
             s["alts"] = "skipped (budget)"
             st.save()
-            self.tg.send(T("budget_alts", level=money(self.px(lv))))
+            self.tg.send(T("budget_alts", level=self.lvname(lv)))
             return
         ceiling = self.px(lv) * (1 + self.alt_tol)
         if btc is not None and btc > ceiling:
-            self.once_alert(f"alt_far{lv}", card(T("altfar_head", level=money(self.px(lv))), [
+            self.once_alert(f"alt_far{lv}", card(T("altfar_head", level=self.lvname(lv)), [
                 T("altfar_body", price=money(btc), ceiling=money(ceiling)),
                 T("altfar_next", ceiling=money(ceiling))]))
             return
         if not resuming and self.ex.usdt() < need * 0.995:
-            self.once_alert(f"alt_bal{lv}", card(T("altfund_head"), [T("altfund_body", level=money(self.px(lv)), amount=f"{need:,.2f}"),
+            self.once_alert(f"alt_bal{lv}", card(T("altfund_head"), [T("altfund_body", level=self.lvname(lv), amount=f"{need:,.2f}"),
                 T("altfund_next", ceiling=money(ceiling))]))
             return
         if resuming:
-            self.tg.send(T("alts_resume", level=money(self.px(lv))))
+            self.tg.send(T("alts_resume", level=self.lvname(lv)))
         s["alts"] = "in progress"
         st.save()
-        report = [T("alts_head", level=money(self.px(lv))) + ("" if self.ex.live else " (تجريبي)"),
+        report = [T("alts_head", level=self.lvname(lv)) + ("" if self.ex.live else " (تجريبي)"),
                   T("alts_amount", amount=money(need, 2))]
         done = s.setdefault("alt_done", {})                 # per coin: money already bought / sent to backup
         for coin, w in ALTS:
@@ -1704,7 +1742,7 @@ class Bot:
             done[coin] = done.get(coin, 0.0) + c
             s.pop("alt_cur", None)
             st.save()                                     # fill + record in ONE save
-            report.append(T("alt_bought", coin=coin, qty=fmt(round(q, 8)), price=pfmt(c / q if q else 0),
+            report.append(T("alt_bought", coin=coin, qty=qfmt(q), price=pfmt(c / q if q else 0),
                             amount=money(c, 2)))
             if c < usd * 0.97:
                 report.append(T("alt_partial", amount=money(c, 2), wanted=money(usd, 2)))
@@ -1725,7 +1763,7 @@ class Bot:
                 st.add_fill(coin, q, c)
                 part.append(c)
                 st.save()
-                report.append(T("backup_bought", coin=coin, qty=fmt(round(q, 8)),
+                report.append(T("backup_bought", coin=coin, qty=qfmt(q),
                                 price=pfmt(c / q if q else 0), amount=money(c, 2)))
             if not eth_ok:
                 report.append(T("backup_all_btc"))
@@ -1733,7 +1771,7 @@ class Bot:
         st.save()
         self.tg.send(card(report[0], [report[1]] + [item(x, split=True) for x in report[2:]]))
         try:
-            self.tg.send(self.summary(btc, T("t_after_fill", level=money(self.px(lv)))[1:]))
+            self.tg.send(self.summary(btc, T("t_after_fill", level=self.lvname(lv))[1:]))
         except Exception as e:
             log(f"summary after fill failed: {e}")
 
@@ -2325,6 +2363,8 @@ def selftest():
     eS.px["BTC"] = 66000; bS.tick(66000)
     assert sS.d["armed"] and all(sS.lv(lv)["btc"] == "placed" for lv, _ in LEVELS), "unconfirmed cancel: keep tracking"
     assert any("تعذّر التأكد" in t for t in outS)
+    assert OKX.band_from_error("OKX code 1: [{'sCode': '51137', 'sMsg': 'The highest price limit for the buy leg is 1,615.98. '}]") == 1615.98
+    assert bc.lvname(52600).startswith("2 (") and bc.num(49200) == 5
     # ---- control panel
     ptxt, pbtn = bc.panel()
     assert "لوحة التحكم" in ptxt and "𝟱" in ptxt and any(d == "p_refresh" for r in pbtn for _, d in r)
