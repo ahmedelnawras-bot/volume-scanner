@@ -972,7 +972,11 @@ class Bot:
         return self.st.d.get("plan_name") == "B"
 
     def px(self, lv):
-        """Price of a level in the active plan (Plan B keeps the same level slots at new prices)."""
+        """Price of a level in the active plan (Plan B keeps the same level slots at new prices).
+        A level already bought keeps the price it was bought at, whatever plan is active later."""
+        at = self.st.lv(lv).get("px_at")
+        if at and self.st.lv(lv)["btc"].startswith("filled"):
+            return at
         if self.is_b():
             return self.st.d.get("b_px", {}).get(str(lv), lv)
         return lv
@@ -1084,6 +1088,14 @@ class Bot:
         st.save()
         return ""
 
+    def pin_bought_prices(self):
+        """Before the level prices change (A<->B), remember the price of every level already bought."""
+        for lv, _ in LEVELS:
+            s = self.st.lv(lv)
+            if s["btc"].startswith("filled") and not s.get("px_at"):
+                s["px_at"] = self.px(lv)
+        self.st.save()
+
     def switch_to_b(self, btc):
         st, ex = self.st, self.ex
         if self.is_b():
@@ -1111,6 +1123,7 @@ class Bot:
             self.tg.send(T("b_all_done"))
             return
         start = round(ex.ticker("BTC-USDT")[0], 1)
+        self.pin_bought_prices()
         st.d["switch_n"] = st.d.get("switch_n", 0) + 1
         st.d.update(plan_name="B", b_start=start, b_base=base, b_time=cairo_dt().strftime("%Y-%m-%d %H:%M"),
                     b_px={str(lv): round(start * lv / base, 1) for lv, _ in LEVELS if lv <= base})
@@ -1274,6 +1287,7 @@ class Bot:
         if bad:
             self.tg.send(card(T("a_failed_head"), [T("a_failed_body", level=bad), T("a_failed_next")]))
             return
+        self.pin_bought_prices()
         st.d.setdefault("b_history", []).append(
             {"start": st.d.get("b_start"), "time": st.d.get("b_time"), "base": st.d.get("b_base")})
         for k in ("b_start", "b_px", "b_base", "b_time"):
@@ -2366,8 +2380,10 @@ def selftest():
     eb.px["BTC"] = 58000.0; bb.tick(58000)                 # 58,116 fills -> its alts, ceiling = 58,116 + 2%
     assert sb.lv(52600)["btc"] == "filled" and sb.lv(52600)["alts"] == "done"
     assert any("Plan B" in x for x in [bb.summary(58000)]), "summary shows the active plan"
+    px1, px2b = bb.px(53400), bb.px(52600)
     bb.switch_to_a()                                       # back to Plan A
     assert not bb.is_b() and not sb.d["armed"] and bb.px(51000) == 51000
+    assert bb.px(53400) == px1 == 59000 and bb.px(52600) == px2b, "bought levels keep the price they were bought at"
     assert sb.lv(53400)["btc"] == "filled" and sb.lv(51000)["btc"] == "waiting"
     # Plan A partly done, then switch: level 1 untouched, first unfinished level takes the start price
     ec, sc, bc, outc = fresh("sc.json", 2600.0)
