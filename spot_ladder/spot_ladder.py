@@ -95,8 +95,8 @@ TXT = {
     "active_a": "🗂 الخطة النشطة: Plan A — مستويات ثابتة فوق الدعوم",
     "active_b": "🗂 الخطة النشطة: Plan B — سعر البداية {start} (منذ {time})",
     "b_confirm": "هل تريد التحويل إلى Plan B؟",
-    "b_confirm_note": "سيثبّت البوت سعر BTC لحظة الضغط على «نعم» (الآن نحو {price}) كأول مستوى شراء، ويشتري حصة BTC لهذا المستوى فورًا ثم العملات البديلة. تُلغى أوامر Plan A المفتوحة أولًا.",
-    "b_confirm_avg": "متوسط شراء BTC المتوقع للمستويات المتبقية: نحو {avg_b} (في Plan A: {avg_a}).",
+    "b_confirm_note": "يبدأ سلم جديد من المستوى 1 بسعر BTC لحظة الضغط على «نعم» (الآن نحو {price})، ويشتري البوت حصة BTC للمستوى 1 فورًا ثم العملات البديلة. تُلغى أوامر السلم الحالي أولًا، وتبقى المشتريات السابقة في المحفظة. يُوزَّع رصيد USDT المتبقي ({cash}) على المستويات الخمسة.",
+    "b_confirm_avg": "متوسط شراء BTC المتوقع للسلم الجديد: نحو {avg_b} (في Plan A: {avg_a}).",
     "b_confirm_paused": "الشراء متوقف الآن، وسيُشغَّل تلقائيًا مع التحويل.",
     "yes_b": "نعم، حوّل",
     "yes_a": "نعم، ارجع",
@@ -119,8 +119,12 @@ TXT = {
     "b_already": "أنت على Plan B بالفعل منذ {time}، بسعر بداية {start}. لن يُعاد حساب المستويات.",
     "b_resumed": "▶️ تم تشغيل الشراء مع التحويل.",
     "a_confirm": "هل تريد الرجوع إلى Plan A؟",
-    "a_confirm_note": "تُلغى أوامر Plan B المفتوحة، وتعود المستويات التي لم تُنفّذ إلى أسعار Plan A، ويضع البوت أوامرها عند وصول BTC إلى {arm}. المشتريات السابقة تبقى محسوبة.",
-    "a_done": "↩️ تمت العودة إلى Plan A. يضع البوت أوامر المستويات المتبقية عند وصول BTC إلى {arm}.",
+    "a_confirm_note": "تُلغى أوامر Plan B المفتوحة، ويبدأ سلم Plan A من جديد من المستوى 1 بأسعاره الأصلية، ويُوزَّع رصيد USDT المتبقي ({cash}) على المستويات الخمسة. يضع البوت الأوامر عند وصول BTC إلى {arm}. المشتريات السابقة تبقى في المحفظة.",
+    "a_done": "↩️ تمت العودة إلى Plan A من المستوى 1. يضع البوت أوامر المستويات الخمسة عند وصول BTC إلى {arm}.",
+    "pending_alts": "⚠️ لا يمكن تبديل الخطة الآن: العملات البديلة للمستوى {level} لم تُشترَ بعد. انتظر اكتمال شرائها أو أضف رصيد USDT، ثم حاول مرة أخرى.",
+    "rounds_head": "🗂 مشتريات الخطط السابقة:",
+    "round_line": "• {pname} ({time}): {parts}",
+    "round_lvl": "المستوى {n} عند {price} بمبلغ {amount}",
     "a_already": "أنت على Plan A بالفعل.",
     "plan_cancelled": "لم يتغيّر شيء، وما زالت الخطة النشطة {pname}.",
     "switch_broken": "⚠️ انقطع تحويل الخطة قبل اكتماله. لم تتغيّر الخطة النشطة. اختر التحويل من القائمة مرة أخرى إذا أردت.",
@@ -1088,6 +1092,37 @@ class Bot:
         st.save()
         return ""
 
+    def round_base(self):
+        return self.st.d.get("round_base", 0.0)
+
+    def blocking_alts(self):
+        """A level whose BTC is bought but whose alts are not: switching now would forget them."""
+        for lv, _ in LEVELS:
+            s = self.st.lv(lv)
+            if s["btc"].startswith("filled") and s["alts"] != "done" and not s["alts"].startswith("skipped"):
+                return lv
+        return None
+
+    def new_round(self):
+        """Archive the current ladder (what it bought stays in the portfolio) and start an empty one."""
+        st = self.st
+        self.pin_bought_prices()
+        bought = []
+        for lv, p in LEVELS:
+            s = st.lv(lv)
+            if s["btc"].startswith("filled"):
+                bought.append({"n": self.num(lv), "px": self.px(lv), "amount": s.get("alloc") or 0.0,
+                               "btc_cost": s.get("btc_cost", 0.0)})
+        if bought:
+            st.d.setdefault("rounds", []).append({
+                "plan": st.d.get("plan_name", "A"), "start": st.d.get("b_start"),
+                "time": cairo_dt().strftime("%Y-%m-%d %H:%M"), "levels": bought})
+        st.d["levels"] = {}
+        st.d["armed"] = False
+        st.d["round_base"] = st.d["spent"]
+        st.d["alerts"] = {k: v for k, v in st.d.get("alerts", {}).items() if not k.startswith(("miss", "alt_"))}
+        st.save()
+
     def pin_bought_prices(self):
         """Before the level prices change (A<->B), remember the price of every level already bought."""
         for lv, _ in LEVELS:
@@ -1101,11 +1136,11 @@ class Bot:
         if self.is_b():
             self.tg.send(T("b_already", time=st.d.get("b_time", ""), start=money(st.d["b_start"])))
             return
-        base = next((lv for lv, _ in LEVELS if st.lv(lv)["btc"] != "filled"), None)
-        if base is None:
-            self.tg.send(T("b_all_done"))
+        blk = self.blocking_alts()
+        if blk:
+            self.tg.send(T("pending_alts", level=self.lvname(blk)))
             return
-        if self.plan_now()[0] < self.min_plan:
+        if self.cash_total() < self.min_plan:
             self.tg.send(T("b_min", min=money(self.min_plan)))
             return
         st.d["switching"] = "B"
@@ -1116,17 +1151,18 @@ class Bot:
             st.save()
             self.tg.send(card(T("b_failed_head"), [T("b_failed_body", level=bad), T("b_failed_next")]))
             return
-        base = next((lv for lv, _ in LEVELS if st.lv(lv)["btc"] != "filled"), None)   # a cancel may have filled it
-        if base is None:
+        blk = self.blocking_alts()                   # a cancel may have just filled a level: buy its alts first
+        if blk:
             st.d.pop("switching", None)
             st.save()
-            self.tg.send(T("b_all_done"))
+            self.tg.send(T("pending_alts", level=self.lvname(blk)))
             return
+        self.new_round()                             # fresh ladder from level 1; past buys stay in the portfolio
+        base = LEVELS[0][0]
         start = round(ex.ticker("BTC-USDT")[0], 1)
-        self.pin_bought_prices()
         st.d["switch_n"] = st.d.get("switch_n", 0) + 1
         st.d.update(plan_name="B", b_start=start, b_base=base, b_time=cairo_dt().strftime("%Y-%m-%d %H:%M"),
-                    b_px={str(lv): round(start * lv / base, 1) for lv, _ in LEVELS if lv <= base})
+                    b_px={str(lv): round(start * lv / base, 1) for lv, _ in LEVELS})
         if st.d.get("paused"):
             st.d["paused"] = False
             self.tg.send(B(T("b_resumed")))
@@ -1137,12 +1173,8 @@ class Bot:
             st.lv(lv)["alloc"] = a
         st.d.pop("switching", None)
         st.save()
-        rows = []
-        for lv, p in LEVELS:
-            if lv > base:
-                rows.append(T("b_level_done", orig=money(lv)))
-            else:
-                rows.append(T("b_level_line", px=money(self.px(lv)), orig=money(lv), amount=money(self.alloc_of(lv, p))))
+        rows = [T("b_level_line", px=money(self.px(lv)), orig=money(lv), amount=money(self.alloc_of(lv, p)))
+                for lv, p in LEVELS]
         self.tg.send(card(T("b_done_head"), [T("b_done_body", start=money(start))] + [item(x) for x in rows]))
         self.instant_buy(base)
         now_px = ex.ticker("BTC-USDT")[0]
@@ -1267,7 +1299,8 @@ class Bot:
         # archive this run and start Plan A again, paused
         hist = st.d.setdefault("history", [])
         hist.append({"ended": cairo_dt().strftime("%Y-%m-%d %H:%M"), "plan": st.d.get("plan_name", "A"),
-                     "b_start": st.d.get("b_start"), "spent": cost, "received": recv, "fills": st.d["fills"]})
+                     "b_start": st.d.get("b_start"), "spent": cost, "received": recv, "fills": st.d["fills"],
+                     "rounds": st.d.get("rounds", [])})
         keep = {"history": hist, "sell_n": n, "switch_n": st.d.get("switch_n", 0), "arm_round": st.d["arm_round"],
                 "alive": st.d.get("alive"), "summaries_sent": st.d.get("summaries_sent", {}),
                 "b_history": st.d.get("b_history", [])}
@@ -1283,19 +1316,24 @@ class Bot:
         if not self.is_b():
             self.tg.send(T("a_already"))
             return
+        blk = self.blocking_alts()
+        if blk:
+            self.tg.send(T("pending_alts", level=self.lvname(blk)))
+            return
         bad = self.cancel_open()
         if bad:
             self.tg.send(card(T("a_failed_head"), [T("a_failed_body", level=bad), T("a_failed_next")]))
             return
-        self.pin_bought_prices()
+        blk = self.blocking_alts()
+        if blk:
+            self.tg.send(T("pending_alts", level=self.lvname(blk)))
+            return
+        self.new_round()                             # fresh Plan A ladder from level 1
         st.d.setdefault("b_history", []).append(
             {"start": st.d.get("b_start"), "time": st.d.get("b_time"), "base": st.d.get("b_base")})
         for k in ("b_start", "b_px", "b_base", "b_time"):
             st.d.pop(k, None)
         st.d["plan_name"] = "A"
-        for lv, _ in LEVELS:
-            if st.lv(lv)["btc"] == "waiting":
-                st.lv(lv).pop("alloc", None)
         st.save()
         self.tg.send(B(T("a_done", arm=money(self.arm))))
 
@@ -1309,7 +1347,7 @@ class Bot:
     def alloc_of(self, lv, pct):
         """Money for one level (BTC + alts). Set when its limit is placed; before that: share of the plan."""
         a = self.st.lv(lv).get("alloc")
-        return a if a else pct * self.st.d.get("plan", self.paper_cash)
+        return a if a else pct * max(0.0, self.st.d.get("plan", self.paper_cash) - self.round_base())
 
     def alt_need(self, lv, pct):
         s = self.st.lv(lv)
@@ -1371,7 +1409,8 @@ class Bot:
             plan = st.d.get("plan", spent) if (st.d["armed"] or spent) else self.plan_now()[0]
         except Exception:
             plan = st.d.get("plan", spent)
-        lines.append(T("s_done", spent=money(spent), plan=money(plan), pct=pct(100 * spent / plan if plan else 0, False)))
+        rs, rp = spent - self.round_base(), plan - self.round_base()
+        lines.append(T("s_done", spent=money(rs), plan=money(rp), pct=pct(100 * rs / rp if rp else 0, False)))
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
         if held:
             cost = val = 0.0
@@ -1462,13 +1501,14 @@ class Bot:
                 plan = self.plan_now()[0]
             except Exception:
                 plan = st.d.get("plan", self.min_plan)
-        frac = spent / plan if plan else 0
-        if plan >= self.min_plan or spent > 0:
-            out += ["", B(T("s_done", spent=money(spent), plan=money(plan), pct=pct(100 * frac, False))) +
+        r_spent, r_plan = spent - self.round_base(), plan - self.round_base()
+        frac = r_spent / r_plan if r_plan else 0
+        if r_plan >= self.min_plan or r_spent > 0:
+            out += ["", B(T("s_done", spent=money(r_spent), plan=money(r_plan), pct=pct(100 * frac, False))) +
                     "  " + bar(frac)]
         else:
             out += ["", B(T("budget_low", min=money(self.min_plan)))]
-        show_plan = max(plan, self.min_plan)
+        show_plan = max(plan - self.round_base(), self.min_plan)
         lvl_details = []
         icons = {"waiting": "⏳", "placed": "📌", "placing": "📌", "buying": "⚡", "filled": "✅", "filled (partial)": "🟡"}
         rows = []
@@ -1539,6 +1579,14 @@ class Bot:
             out += ["", B(T("s_usdt", free=money(free), frozen=money(frozen)))] + warn
         if lvl_details:
             details += ["", B(T("s_lvl_head"))] + lvl_details
+        if st.d.get("rounds"):
+            details += ["", B(T("rounds_head"))]
+            for r in st.d["rounds"][-5:]:
+                name = "Plan B" + (f" ({money(r['start'])})" if r.get("start") else "") if r["plan"] == "B" else "Plan A"
+                parts = f" {RLM}·{RLM} ".join(
+                    RLM + T("round_lvl", n=x["n"], price=money(x["px"]), amount=money(x["amount"])).lstrip(RLM)
+                    for x in r["levels"])
+                details.append(T("round_line", pname=iso(name), time=r["time"], parts=parts))
         details.append(T("rules", pct=pct(100 * self.max_pump, False)))
         out += ["", B(T("s_details")), quote(details, expandable=True)]
         out += ["", I(T("mode_live" if live else "mode_paper")),
@@ -1610,13 +1658,13 @@ class Bot:
             return
         if True:
             plan, alloc = self.plan_now()
-            if plan < self.min_plan:
+            if plan - self.round_base() < self.min_plan:
                 st.d["unfunded"] = True
                 have = max(0.0, plan - st.d["spent"])
                 self.once_alert("btc_min", card(T("min_head"), [
                     T("min_body", price=money(btc), arm=money(self.arm_px()), have=f"{have:,.0f}",
                       min=f"{self.min_plan:,.0f}"),
-                    T("min_next", gap=f"{self.min_plan - plan:,.0f}")]))
+                    T("min_next", gap=f"{self.min_plan - (plan - self.round_base()):,.0f}")]))
                 for lv, pct in open_lv:
                     if btc <= self.px(lv):
                         self.once_alert(f"miss{lv}", card(T("missed_head", level=self.lvname(lv)), [
@@ -2058,12 +2106,8 @@ def main():
                     tg.send(T("b_already", time=st.d.get("b_time", ""), start=money(st.d["b_start"])))
                     continue
                 p_now = ex.ticker("BTC-USDT")[0]
-                base = next((lv for lv, _ in LEVELS if st.lv(lv)["btc"] != "filled"), None)
-                if base is None:
-                    tg.send(T("b_all_done"))
-                    continue
-                rest = [(lv, w) for lv, w in LEVELS if lv <= base]
-                lines = [T("b_confirm_note", price=money(p_now)),
+                base, rest = LEVELS[0][0], list(LEVELS)
+                lines = [T("b_confirm_note", price=money(p_now), cash=money(bot.cash_total())),
                          T("b_confirm_avg", avg_b=money(bot.avg_px([(p_now * lv / base, w) for lv, w in rest])),
                            avg_a=money(bot.avg_px(rest)))]
                 if st.d.get("paused"):
@@ -2079,7 +2123,7 @@ def main():
                     tg.send(T("a_already"))
                     continue
                 asked["a"] = time.time()
-                tg.send(card(T("a_confirm"), [T("a_confirm_note", arm=money(bot.arm))]),
+                tg.send(card(T("a_confirm"), [T("a_confirm_note", arm=money(bot.arm), cash=money(bot.cash_total()))]),
                         inline=[[(TXT["yes_a"], "a_yes"), (TXT["cancel"], "a_no")]])
             elif cmd == "cb:a_yes":
                 if not fresh_ok("a"):
@@ -2380,12 +2424,18 @@ def selftest():
     eb.px["BTC"] = 58000.0; bb.tick(58000)                 # 58,116 fills -> its alts, ceiling = 58,116 + 2%
     assert sb.lv(52600)["btc"] == "filled" and sb.lv(52600)["alts"] == "done"
     assert any("Plan B" in x for x in [bb.summary(58000)]), "summary shows the active plan"
-    px1, px2b = bb.px(53400), bb.px(52600)
-    bb.switch_to_a()                                       # back to Plan A
-    assert not bb.is_b() and not sb.d["armed"] and bb.px(51000) == 51000
-    assert bb.px(53400) == px1 == 59000 and bb.px(52600) == px2b, "bought levels keep the price they were bought at"
-    assert sb.lv(53400)["btc"] == "filled" and sb.lv(51000)["btc"] == "waiting"
-    # Plan A partly done, then switch: level 1 untouched, first unfinished level takes the start price
+    spent_b = sb.d["spent"]
+    bb.switch_to_a()                                       # back to Plan A = a NEW ladder from level 1
+    assert not bb.is_b() and not sb.d["armed"] and bb.px(53400) == 53400 and bb.px(51000) == 51000
+    assert all(sb.lv(lv)["btc"] == "waiting" for lv, _ in LEVELS), "fresh Plan A ladder"
+    assert sb.d["spent"] == spent_b and sb.d["round_base"] == spent_b, "past buys stay in the portfolio"
+    r = sb.d["rounds"][-1]
+    assert r["plan"] == "B" and [x["n"] for x in r["levels"]] == [1, 2] and r["levels"][0]["px"] == 59000
+    cash_a = bb.cash_total()
+    eb.px["BTC"] = 54900; bb.tick(54900)                    # Plan A arms at 55k with what is left
+    assert sb.d["armed"] and abs(sb.lv(53400)["alloc"] - cash_a * 0.10) < 1, (sb.lv(53400), cash_a)
+    assert "مشتريات الخطط السابقة" in bb.summary(54900)
+    # Plan A partly done, then switch: a NEW Plan B ladder from level 1 at the current price
     ec, sc, bc, outc = fresh("sc.json", 2600.0)
     ec.px["BTC"] = 54000; bc.tick(54000)
     ec.px["BTC"] = 53300; bc.tick(53300)                   # Plan A level 53,400 + its alts
@@ -2393,9 +2443,9 @@ def selftest():
     old_ids = [sc.lv(lv)["btc_id"] for lv in (52600, 51000)]
     ec.px["BTC"] = 58000; bc.switch_to_b(58000)
     assert all(ec.paper_limits[i][3] == "canceled" for i in old_ids), "Plan A orders cancelled first"
-    assert sc.d["b_base"] == 52600 and bc.px(52600) == 58000 and bc.px(53400) == 53400
-    assert sc.lv(52600)["btc"] == "filled" and bc.px(51000) == round(58000 * 51000 / 52600, 1)
-    assert abs(sc.d["fills"]["ADA"]["cost"] - ada_before - sc.lv(52600)["alloc"] * 0.20) < 1.5, "no double alt buy"
+    assert sc.d["b_base"] == 53400 and bc.px(53400) == 58000 and bc.px(51000) == round(58000 * 51000 / 53400, 1)
+    assert sc.lv(53400)["btc"] == "filled" and sc.d["rounds"][-1]["plan"] == "A"
+    assert abs(sc.d["fills"]["ADA"]["cost"] - ada_before - sc.lv(53400)["alloc"] * 0.20) < 1.5, "new level 1 alts once"
     # cancel cannot be confirmed -> stop, stay on Plan A, nothing new sent
     class Stuck(Fake):
         def cancel(self, inst, cl):
@@ -2443,7 +2493,7 @@ def selftest():
     assert any("تعذّر التأكد" in t for t in outS)
     assert OKX.band_from_error("OKX code 1: [{'sCode': '51137', 'sMsg': 'The highest price limit for the buy leg is 1,615.98. '}]") == 1615.98
     assert bc.lvname(52600).startswith("2 (") and bc.num(49200) == 5
-    assert bb.coin_slots("BTC").endswith("●●○○○") and bb.coin_slots("ADA").endswith("●●○○○"), bb.coin_slots("BTC")
+    assert bb.coin_slots("BTC").endswith("○○○○○") and bc.coin_slots("BTC").endswith("●○○○○"), bb.coin_slots("BTC")
     # ---- control panel
     ptxt, pbtn = bc.panel()
     assert "لوحة التحكم" in ptxt and "𝟱" in ptxt and any(d == "p_refresh" for r in pbtn for _, d in r)
