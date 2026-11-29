@@ -145,7 +145,8 @@ TXT = {
     "s_lvl_skip": "{coin} مستبعدة",
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
     "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
-    "s_coin": "{dot} {coin} · {value} · {pct}",
+    "s_coin": "{dot} {coin} · {value} · {pct}   {slots}",
+    "s_slots_legend": "● اشتُريت في المستوى   ○ المستوى لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
     "s_details": "📋 التفاصيل",
     "s_avg": "• {coin} | متوسط الشراء {avg} | السعر الآن {price}",
@@ -338,7 +339,7 @@ BUTTONS = {BTN_STATUS: "/status", BTN_STOP: "/stop", BTN_RESUME: "/resume",
            BTN_ON_NOW: "/mode", BTN_OFF_NOW: "/mode", BTN_PLAN_B: "/planb", BTN_PLAN_A: "/plana",               # pressing the ✓ button just reports the mode
            # older labels, in case Telegram still shows an old keyboard
            "📊 عرض الملخص": "/status", "⏸ إيقاف الشراء": "/stop", "▶️ استئناف الشراء": "/resume"}
-RAW_KEYS = {"icon", "state", "reason", "dot", "diff", "pname", "parts"}          # values that are Arabic text, not numbers/Latin
+RAW_KEYS = {"icon", "state", "reason", "dot", "diff", "pname", "parts", "slots"}          # values that are Arabic text, not numbers/Latin
 _LATIN = re.compile(r"(?<![{A-Za-z0-9_])(BTC|USDT|OKX|ETH|\d+%)(?![A-Za-z0-9_}])")
 
 
@@ -976,6 +977,30 @@ class Bot:
             return self.st.d.get("b_px", {}).get(str(lv), lv)
         return lv
 
+    def coin_slots(self, coin):
+        """One mark per level (level 1 first, read right to left): ● bought  ○ level not reached
+        ◐ level reached, coin still to buy  ✕ skipped (its money went to the backup)."""
+        marks = []
+        for lv, _ in LEVELS:
+            s = self.st.lv(lv)
+            if not s["btc"].startswith("filled"):
+                marks.append("○")
+                continue
+            if coin == "BTC":
+                marks.append("●")
+                continue
+            bought = s.get("alt_done", {}).get(coin, 0.0) >= 0.5 and coin not in s.get("skipped", [])
+            backup = any(p[0] == coin and len(p) > 2 and p[2] >= 0.5 for p in s.get("bk_parts", []))
+            if coin in s.get("skipped", []) and not backup:
+                marks.append("✕")
+            elif bought or backup:
+                marks.append("●")
+            elif coin in dict(ALTS) and s["alts"] != "done":
+                marks.append("◐")
+            else:
+                marks.append("○")
+        return RLM + "".join(marks)
+
     def level_parts(self, lv):
         """'BTC 67$ · ETH 44$ · ... · ADA مستبعدة' - what one level really bought (backup included)."""
         s = self.st.lv(lv)
@@ -1469,12 +1494,12 @@ class Bot:
                 tot_cost += f["cost"]
                 tot_val += val
                 d_, p_ = dot_pct(100 * (val / f["cost"] - 1)) if f["cost"] else ("⚪", "0.0%")
-                rows.append(T("s_coin", dot=d_, coin=coin, value=money(val), pct=p_))
+                rows.append(T("s_coin", dot=d_, coin=coin, value=money(val), pct=p_, slots=self.coin_slots(coin)))
                 details.append(T("s_avg", coin=coin, avg=pfmt(avg), price=pfmt(px)))
             d_, p_ = dot_pct(100 * (tot_val / tot_cost - 1)) if tot_cost else ("⚪", "0.0%")
             # something bought -> the portfolio goes above the levels
             out += ["", B(T("s_pf_head", cost=money(tot_cost), value=money(tot_val), dot=d_, pct=p_,
-                            pnl=f"{tot_val - tot_cost:+,.2f}$")), "\n".join(rows)] + levels_block
+                            pnl=f"{tot_val - tot_cost:+,.2f}$")), "\n".join(rows), I(T("s_slots_legend"))] + levels_block
         else:
             out += levels_block + ["", B(T("pf_empty"))]
         # USDT + warnings; every coin in the account goes to the details
@@ -2402,6 +2427,7 @@ def selftest():
     assert any("تعذّر التأكد" in t for t in outS)
     assert OKX.band_from_error("OKX code 1: [{'sCode': '51137', 'sMsg': 'The highest price limit for the buy leg is 1,615.98. '}]") == 1615.98
     assert bc.lvname(52600).startswith("2 (") and bc.num(49200) == 5
+    assert bb.coin_slots("BTC").endswith("●●○○○") and bb.coin_slots("ADA").endswith("●●○○○"), bb.coin_slots("BTC")
     # ---- control panel
     ptxt, pbtn = bc.panel()
     assert "لوحة التحكم" in ptxt and "𝟱" in ptxt and any(d == "p_refresh" for r in pbtn for _, d in r)
