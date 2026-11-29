@@ -2182,10 +2182,24 @@ class Bot:
         buf = io.StringIO()
         w = csv.writer(buf)
         cols = ["t", "side", "plan", "level", "kind", "coin", "qty", "price", "usd", "spent", "received", "pnl",
-                "start", "expected", "now"]
+                "start", "expected", "now", "coins"]
+        money_cols = {"usd", "spent", "received", "pnl", "start", "expected", "now"}
+
+        def cell(c, v):
+            if v is None or v == "":
+                return ""
+            if isinstance(v, list):
+                return " ".join(map(str, v))
+            if not isinstance(v, float):
+                return v
+            if c in money_cols:
+                return f"{v:.2f}"
+            if c == "qty":
+                return f"{v:.8f}".rstrip("0").rstrip(".")
+            return f"{v:.4f}".rstrip("0").rstrip(".") if v >= 1 else pfmt(v)   # plain digits, never 3.41e-06
         w.writerow(cols)
         for r in self.st.ledger():
-            w.writerow([r.get(c, "") for c in cols])
+            w.writerow([cell(c, r.get(c, "")) for c in cols])
         return ("\ufeff" + buf.getvalue()).encode("utf-8")      # BOM: Excel opens Arabic/UTF-8 correctly
 
     def tick(self, btc):
@@ -2862,6 +2876,7 @@ def selftest():
     assert "جولات انتهت بالبيع" in bL.history_text() and "إجمالي الربح المحقق" in bL.history_text()
     csv_txt = bL.history_csv().decode("utf-8-sig")
     assert csv_txt.splitlines()[0].startswith("t,side,plan") and len(csv_txt.splitlines()) == len(led) + 1
+    assert "e-0" not in csv_txt and ",0.000008" in csv_txt, csv_txt
     assert "cash_ref" in sL.d, "sell keeps the cash reference"
     print(bL.history_text())
     print()
