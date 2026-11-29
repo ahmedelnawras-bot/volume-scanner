@@ -122,6 +122,8 @@ TXT = {
     "a_confirm_note": "تُلغى أوامر Plan B المفتوحة، ويبدأ سلم Plan A من جديد من المستوى 1 بأسعاره الأصلية، ويُوزَّع رصيد USDT المتبقي ({cash}) على المستويات الخمسة. يضع البوت الأوامر عند وصول BTC إلى {arm}. المشتريات السابقة تبقى في المحفظة.",
     "a_done": "↩️ تمت العودة إلى Plan A من المستوى 1. يضع البوت أوامر المستويات الخمسة عند وصول BTC إلى {arm}.",
     "pending_alts": "⚠️ لا يمكن تبديل الخطة الآن: العملات البديلة للمستوى {level} لم تُشترَ بعد. انتظر اكتمال شرائها أو أضف رصيد USDT، ثم حاول مرة أخرى.",
+    "b_alts_first": "🛒 قبل بدء Plan B: يشتري البوت الآن العملات البديلة المعلّقة للمستوى {level} من الخطة السابقة.",
+    "b_alts_dropped": "ℹ️ رصيد USDT لا يكفي لشراء العملات البديلة المعلّقة للمستوى {level} ({amount}). اكتفى البوت بشراء BTC لهذا المستوى، ويبدأ Plan B بالرصيد المتاح.",
     "rounds_head": "🗂 مشتريات الخطط السابقة:",
     "round_line": "• {pname} ({time}): {parts}",
     "round_lvl": "المستوى {n} عند {price} بمبلغ {amount}",
@@ -1136,10 +1138,6 @@ class Bot:
         if self.is_b():
             self.tg.send(T("b_already", time=st.d.get("b_time", ""), start=money(st.d["b_start"])))
             return
-        blk = self.blocking_alts()
-        if blk:
-            self.tg.send(T("pending_alts", level=self.lvname(blk)))
-            return
         if self.cash_total() < self.min_plan:
             self.tg.send(T("b_min", min=money(self.min_plan)))
             return
@@ -1151,8 +1149,28 @@ class Bot:
             st.save()
             self.tg.send(card(T("b_failed_head"), [T("b_failed_body", level=bad), T("b_failed_next")]))
             return
-        blk = self.blocking_alts()                   # a cancel may have just filled a level: buy its alts first
-        if blk:
+        # Plan B = buy now: alts still owed by the old ladder are bought now (no +2% wait);
+        # if the USDT is not there, that level keeps its BTC only and the switch goes on
+        for lv, pct in LEVELS:
+            s = st.lv(lv)
+            if not (s["btc"].startswith("filled") and s["alts"] in ("waiting", "in progress")):
+                continue
+            need, _ = self.alt_need(lv, pct)
+            if s["alts"] == "waiting" and ex.usdt() < need * 0.995:
+                s["alts"] = "skipped (switch)"
+                st.save()
+                self.tg.send(T("b_alts_dropped", level=self.lvname(lv), amount=money(need, 2)))
+                continue
+            self.tg.send(T("b_alts_first", level=self.lvname(lv)))
+            try:
+                self.alt_step(lv, pct, None)             # None = no price ceiling: you chose to buy now
+            except Exception as e:
+                st.d.pop("switching", None)
+                st.save()
+                self.tg.send(T("error", error=str(e)[:200]))
+                return
+        blk = self.blocking_alts()
+        if blk:                                          # still not done (should not happen): stop safely
             st.d.pop("switching", None)
             st.save()
             self.tg.send(T("pending_alts", level=self.lvname(blk)))
@@ -2446,6 +2464,25 @@ def selftest():
     assert sc.d["b_base"] == 53400 and bc.px(53400) == 58000 and bc.px(51000) == round(58000 * 51000 / 53400, 1)
     assert sc.lv(53400)["btc"] == "filled" and sc.d["rounds"][-1]["plan"] == "A"
     assert abs(sc.d["fills"]["ADA"]["cost"] - ada_before - sc.lv(53400)["alloc"] * 0.20) < 1.5, "new level 1 alts once"
+    # Plan A level bought, its alts still waiting (BTC ran >2% above): Plan B buys them first, then starts
+    eP, sP, bP, outP = fresh("sP.json", 2600.0)
+    eP.px["BTC"] = 54000; bP.tick(54000)
+    sP.lv(53400).update(btc="filled", btc_qty=0.0015, btc_cost=78.0)   # BTC filled, alts not bought yet
+    bP.st.d["spent"] = 78.0; bP.st.add_fill("BTC", 0.0, 0.0)
+    eP.px["BTC"] = 58000
+    bP.alt_step(53400, 0.10, 58000)
+    assert sP.lv(53400)["alts"] == "waiting", "58,000 is above 53,400 + 2%: alts wait"
+    bP.switch_to_b(58000)
+    assert bP.is_b() and sP.d["rounds"][-1]["plan"] == "A" and "ADA" in sP.d["fills"], "pending alts bought, then Plan B"
+    assert any("المعلّقة" in t for t in outP)
+    # same, but no USDT for those alts: BTC only for that level, Plan B still starts
+    eQ, sQ, bQ, outQ = fresh("sQ.json", 2600.0)
+    eQ.px["BTC"] = 54000; bQ.tick(54000)
+    sQ.lv(53400).update(btc="filled", btc_qty=0.0015, btc_cost=78.0, alloc=100000.0)   # alts need > the USDT there
+    eQ.px["BTC"] = 58000
+    bQ.switch_to_b(58000)
+    assert bQ.is_b() and any("لا يكفي لشراء العملات البديلة المعلّقة" in t for t in outQ), outQ[-3:]
+    assert not any("قبل بدء Plan B" in t for t in outQ), "no alt purchase for the old level"
     # cancel cannot be confirmed -> stop, stay on Plan A, nothing new sent
     class Stuck(Fake):
         def cancel(self, inst, cl):
