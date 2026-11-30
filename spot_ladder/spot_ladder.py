@@ -267,6 +267,7 @@ TXT = {
     "t_evening": "🌙 ملخص المساء",
     "t_after_fill": "📊 ملخص الخطة بعد الشراء عند مستوى {level}",
     "t_start": "🚀 بدأ بوت الشراء المتدرّج العمل",
+    "t_start_ok": "🚀 بدأ البوت العمل · الحساب {account} ✅ · بلا صلاحية سحب",
     "t_account_ok": "🔐 تم التحقق من الحساب الفرعي {account}. مفتاح الربط لا يتيح السحب.",
     "mode_live": "🟢 الوضع الفعلي — ينفّذ البوت أوامر شراء حقيقية على OKX",
     "mode_paper": "🧪 الوضع التجريبي — يحاكي البوت الشراء دون تنفيذ صفقات حقيقية",
@@ -309,7 +310,7 @@ TXT = {
              "إذا ارتفع سعر إحدى العملات بأكثر من {pct} خلال آخر ٢٤ ساعة، يستبعدها البوت ويوزّع المبلغ المخصص لها: "
              "60% لشراء BTC و40% لشراء ETH. لا يبيع البوت إلا إذا اخترت «🛑 بيع الكل وإيقاف الخطة» من القائمة.",
     "paused": "⏸ الشراء متوقف مؤقتًا. للمتابعة، اختر «▶️ تشغيل الشراء» من القائمة.",
-    "updated": "🕒 آخر تحديث: {time} بتوقيت القاهرة",
+    "updated": "🕒 آخر تحديث {time}",
     "placed_head": "📌 وضع البوت أوامر شراء BTC على OKX",
     "placed_reason": "وصل سعر BTC إلى {price}، وهو أقل من سعر التفعيل {arm}.",
     "placed_plan": "حجم الخطة: {amount}، محسوبًا من رصيد USDT في الحساب الفرعي.",
@@ -1804,7 +1805,7 @@ class Bot:
             for ccy, qty, usd_v, avail, frz in b["coins"]:
                 if ccy == "USDT":
                     free, frozen = avail, frz
-                else:
+                elif usd_v >= 0.5:                        # dust left by sells is not listed
                     details.append(T("s_acct", coin=ccy, qty=qfmt(qty), amount=money(usd_v, 2)))
             warn = []
             have = free + frozen
@@ -1824,14 +1825,13 @@ class Bot:
                     RLM + T("round_lvl", n=x["n"], price=money(x["px"]), amount=money(x["amount"])).lstrip(RLM)
                     for x in r["levels"])
                 details.append(T("round_line", pname=iso(name), time=r["time"], parts=parts))
-        details.append(T("rules", pct=pct(100 * self.max_pump, False)))
-        out += ["", B(T("s_details")), quote(details, expandable=True)]
-        out += ["", I(T("mode_live" if live else "mode_paper")),
-                I(T("active_b", start=money(st.d["b_start"]), time=st.d.get("b_time", "")) if self.is_b()
-                  else T("active_a"))]
-        out.append(I(T("budget_rule", min=money(self.min_plan), max=money(self.max_plan))))
+        details += ["", T("rules", pct=pct(100 * self.max_pump, False)),
+                    T("budget_rule", min=money(self.min_plan), max=money(self.max_plan))]
+        out += ["", B(T("s_details")), quote(details, expandable=True), ""]
+        if not live:
+            out.append(I(T("mode_paper")))
         out += [I(x) for x in foot]
-        out.append(I(T("updated", time=cairo_dt().strftime("%Y-%m-%d %H:%M"))))
+        out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
         return "\n".join(x for x in out if x is not None)
 
     def btc_line(self, btc):
@@ -2448,7 +2448,7 @@ def main():
     foot = [RLM + TXT["t_start"] + (" (تجربة بمستويات افتراضية)" if test else "")]
     if acct:
         log("OKX " + os.environ.get("LADDER_SUBACCOUNT", "spoot") + ": " + acct)
-        foot.append(T("t_account_ok", account=os.environ.get("LADDER_SUBACCOUNT", "spoot")))
+        foot = [T("t_start_ok", account=os.environ.get("LADDER_SUBACCOUNT", "spoot"))]
     tg.send(bot.summary(ex.ticker("BTC-USDT")[0], foot=foot))
     # was the bot down? (last heartbeat saved in the state)
     now_ts = time.time()
@@ -2872,7 +2872,7 @@ def selftest():
     eb.px["BTC"] = 58900.0; bb.tick(58900); assert sb.d["armed"], "re-placed when back at the start price"
     eb.px["BTC"] = 58000.0; bb.tick(58000)                 # 58,116 fills -> its alts, ceiling = 58,116 + 2%
     assert sb.lv(52600)["btc"] == "filled" and sb.lv(52600)["alts"] == "done"
-    assert any("Plan B" in x for x in [bb.summary(58000)]), "summary shows the active plan"
+    assert bb.label()[0] == "B" and "Plan B" in bb.label()[1], "status line shows the active plan"
     spent_b = sb.d["spent"]
     bb.switch_to_a()                                       # back to Plan A = a NEW ladder from level 1
     assert not bb.is_b() and not sb.d["armed"] and bb.px(53400) == 53400 and bb.px(51000) == 51000
