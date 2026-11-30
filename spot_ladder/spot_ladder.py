@@ -1836,9 +1836,9 @@ class Bot:
         buttons = [[(L("pb_refresh"), "p_refresh"), (L("pb_full"), "p_full")],
                    [(L("pb_stop"), "p_stop"), (L("pb_resume"), "p_resume")],
                    [(L("pb_plana"), "p_plana"), (L("pb_brestart"), "p_planb")] if self.is_b() else
-                   [(L("pb_planb"), "p_planb"), (L("pb_hist"), "p_hist")],
-                   [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")],
-                   [(L("pb_part"), "p_part")] + ([(L("pb_hist"), "p_hist")] if self.is_b() else [])]
+                   [(L("pb_planb"), "p_planb")],
+                   [(L("pb_part"), "p_part"), (L("pb_sell"), "p_sell")],        # the two sells side by side
+                   [(L("pb_halt"), "p_halt"), (L("pb_hist"), "p_hist")]]
         return text, buttons
 
     def price_line(self):
@@ -3356,6 +3356,7 @@ def selftest():
     assert sR2.d["b_history"][-1]["start"] == 59000 and sR2.d["b_history"][-1].get("restart")
     btns = bR2.panel()[1]
     assert ("🔁 Plan B جديد", "p_planb") in btns[2] and ("↩️ Plan A", "p_plana") in btns[2]
+    assert [c for _, c in btns[3]] == ["p_part", "p_sell"] and [c for _, c in btns[4]] == ["p_halt", "p_hist"]
     eb.px["BTC"] = 59000 * 1.19; bb.tick(eb.px["BTC"])     # +18% above the start -> cancel
     assert not sb.d["armed"] and sb.lv(52600)["btc"] == "waiting"
     eb.px["BTC"] = 59500.0; bb.tick(59500); assert not sb.d["armed"]
