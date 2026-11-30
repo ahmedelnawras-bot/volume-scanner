@@ -153,7 +153,7 @@ TXT = {
     "s_lvl_detail": "• المستوى {n}:\u200f {parts}",
     "s_lvl_skip": "{coin} مستبعدة",
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
-    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
+    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\n/futweek تقرير الفيوتشر لآخر 7 أيام (يصل تلقائيًا كل جمعة مع ملخص المساء)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{slots}  {dot} {coin} · {value} · {pct}",
     "s_slots_legend": "● اشتُريت في المستوى   ○ لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
@@ -243,6 +243,29 @@ TXT = {
     "fut_body": "الرصيد الآن {eq}، والزيادة {excess}.",
     "fut_two": "➡️ حسب قاعدتك: حوّل {two} (ثلثا الزيادة) إلى الحساب الفرعي spoot لخطة السبوت.",
     "fut_one": "الثلث الباقي: {one}.",
+    "fw_head": "📅 تقرير الفيوتشر الأسبوعي ({start} – {end})",
+    "fw_none": "لا توجد صفقات فيوتشر مغلقة خلال الأيام السبعة الماضية.",
+    "fw_net": "📈 الصافي بعد الرسوم والتمويل: {net}",
+    "fw_net_neg": "📉 الصافي بعد الرسوم والتمويل: {net}",
+    "fw_prev": "الأسبوع السابق: {prev}",
+    "fw_count": "🔢 الصفقات {n} · الرابحة {w} ({wr})",
+    "fw_avg": "⚖️ متوسط الربح {aw} · متوسط الخسارة {al} · R:R {rr}",
+    "fw_pf": "معامل الربح {pf}",
+    "fw_costs": "💸 الرسوم {fee} · التمويل {fund}",
+    "fw_side": "{dot} {side} {net} ({n})",
+    "fw_hold": "⏱ مدة الاحتفاظ: الرابحة {hw} · الخاسرة {hl}",
+    "fw_best": "🏆 أفضل صفقة: {coin} {pnl}",
+    "fw_worst": "🩸 أسوأ صفقة: {coin} {pnl}",
+    "fw_coins": "🪙 حسب العملة: {coins}",
+    "fw_notes": "💡 ملاحظات",
+    "fw_n_hold": "⚠️ الصفقات الخاسرة تبقى مفتوحة أطول من الرابحة. اقطع الخسارة أسرع.",
+    "fw_n_big": "⚠️ {n} صفقة خسارتها أكبر من {lim} (القاعدة 5).",
+    "fw_n_fee": "⚠️ الرسوم {pct} من إجمالي الأرباح. أوامر Limit تقلّلها.",
+    "fw_n_side": "📌 الشورت رابح واللونج خاسر هذا الأسبوع.",
+    "fw_n_rr": "⚠️ متوسط الخسارة أكبر من متوسط الربح (R:R أقل من 1).",
+    "fw_n_ok": "✅ لا ملاحظات سلبية هذا الأسبوع.",
+    "fw_fail": "⚠️ تعذّرت قراءة صفقات الفيوتشر من OKX: {error}",
+    "fw_nokey": "مفتاح قراءة الفيوتشر غير مضبوط، فلا يمكن إعداد التقرير.",
     "fut_note": "البوت يقرأ الرصيد فقط ولا يحوّل شيئًا. بعد التحويل يكبر حجم خطة السبوت تلقائيًا.",
     "fut_ok_head": "✅ تم ربط قراءة رصيد الفيوتشر (قراءة فقط، الحساب الرئيسي)",
     "fut_ok_bal": "رصيد حساب التداول الرئيسي الآن: {eq}",
@@ -1641,6 +1664,7 @@ class Bot:
         self.fut_base = float(os.environ.get("LADDER_FUT_BASE", "1000"))
         self.fut_share = float(os.environ.get("LADDER_FUT_SHARE", "0.6667"))
         self.fut_min = float(os.environ.get("LADDER_FUT_MIN_EXCESS", "100"))
+        self.fw_max_loss = float(os.environ.get("LADDER_FUT_MAX_LOSS", "20"))     # rule 5: max loss per trade
         k = os.environ.get("LADDER_FUT_API_KEY", "").strip()
         if not k:
             return
@@ -1687,6 +1711,105 @@ class Bot:
         else:
             tail = TXT["fut_l_below"].format(x=iso(money(-ex_)))
         return T("fut_l", eq=money(eq), tail=tail)
+
+    def fut_positions(self, since_ms):
+        """Closed futures positions (main account) whose last update is at or after since_ms, newest first."""
+        out, after = [], None
+        for _ in range(15):                                  # 100 per page; OKX keeps 3 months
+            p = {"limit": "100"}
+            if after:
+                p["after"] = after
+            d = self.fut._req("GET", "/api/v5/account/positions-history", p, signed=True) or []
+            if not d:
+                break
+            out += [x for x in d if int(x.get("uTime") or 0) >= since_ms]
+            oldest = min(int(x.get("uTime") or 0) for x in d)
+            if oldest < since_ms or len(d) < 100:
+                break
+            after = str(oldest)
+        return out
+
+    def fut_week_text(self, now_ts=None):
+        """Last 7 days of closed futures trades: the numbers of the performance log + what to fix."""
+        if not getattr(self, "fut", None):
+            return T("fw_nokey")
+        now_ts = now_ts or time.time()
+        start = now_ts - 7 * 86400
+        rows = self.fut_positions(int((start - 7 * 86400) * 1000))
+        f = lambda x, k: float(x.get(k) or 0)
+        week = [x for x in rows if int(x.get("uTime") or 0) >= start * 1000]
+        prev = [x for x in rows if int(x.get("uTime") or 0) < start * 1000]
+        head = T("fw_head", start=cairo_dt(start).strftime("%d/%m"), end=cairo_dt(now_ts).strftime("%d/%m"))
+        if not week:
+            return card(head, [T("fw_none")])
+        pnl = [f(x, "realizedPnl") for x in week]
+        net = sum(pnl)
+        wins = [p for p in pnl if p > 0]
+        losses = [p for p in pnl if p <= 0]
+        aw = sum(wins) / len(wins) if wins else 0.0
+        al = sum(losses) / len(losses) if losses else 0.0
+        gross_win, gross_loss = sum(wins), -sum(losses)
+        fee = sum(f(x, "fee") for x in week)
+        fund = sum(f(x, "fundingFee") for x in week)
+        sgn = lambda v: f"{v:+,.2f}$"
+
+        def hold(xs):
+            if not xs:
+                return "-"
+            h = sum((int(x["uTime"]) - int(x["cTime"])) / 3.6e6 for x in xs) / len(xs)
+            return f"{int(h // 24)}ي {int(h % 24)}س" if h >= 24 else f"{int(h)}س {int(h * 60 % 60)}د"
+        win_x = [x for x in week if f(x, "realizedPnl") > 0]
+        loss_x = [x for x in week if f(x, "realizedPnl") <= 0]
+        coin = lambda x: str(x.get("instId", "?")).split("-")[0]
+        lines = [B(T("fw_net" if net >= 0 else "fw_net_neg", net=sgn(net)))]
+        if prev:
+            lines.append(I(T("fw_prev", prev=sgn(sum(f(x, "realizedPnl") for x in prev)))))
+        lines += ["", T("fw_count", n=len(week), w=len(wins), wr=f"{100 * len(wins) / len(week):.0f}%"),
+                  T("fw_avg", aw=sgn(aw), al=sgn(al), rr=f"{aw / -al:.2f}" if al else "-"),
+                  T("fw_pf", pf=f"{gross_win / gross_loss:.2f}" if gross_loss else "∞"),
+                  T("fw_costs", fee=sgn(fee), fund=sgn(fund))]
+        for side, dot, name in (("short", "🔴", "Short"), ("long", "🟢", "Long")):
+            xs = [x for x in week if (x.get("direction") or x.get("posSide")) == side]
+            if xs:
+                lines.append(T("fw_side", dot=dot, side=name, net=sgn(sum(f(x, "realizedPnl") for x in xs)), n=len(xs)))
+        lines.append(T("fw_hold", hw=hold(win_x), hl=hold(loss_x)))
+        best = max(week, key=lambda x: f(x, "realizedPnl"))
+        worst = min(week, key=lambda x: f(x, "realizedPnl"))
+        lines.append(T("fw_best", coin=coin(best), pnl=sgn(f(best, "realizedPnl"))))
+        if f(worst, "realizedPnl") < 0:
+            lines.append(T("fw_worst", coin=coin(worst), pnl=sgn(f(worst, "realizedPnl"))))
+        by = {}
+        for x in week:
+            by[coin(x)] = by.get(coin(x), 0.0) + f(x, "realizedPnl")
+        top = sorted(by.items(), key=lambda kv: -abs(kv[1]))[:5]
+        lines.append(T("fw_coins", coins=f" {RLM}·{RLM} ".join(iso(f"{c} {sgn(v)}") for c, v in top)))
+        # what to fix (the rules of the performance log)
+        notes = []
+        hw = sum((int(x["uTime"]) - int(x["cTime"])) for x in win_x) / len(win_x) if win_x else 0
+        hl = sum((int(x["uTime"]) - int(x["cTime"])) for x in loss_x) / len(loss_x) if loss_x else 0
+        if loss_x and win_x and hl > hw * 1.2:
+            notes.append(T("fw_n_hold"))
+        big = [p for p in pnl if p < -self.fw_max_loss]
+        if big:
+            notes.append(T("fw_n_big", n=len(big), lim=money(self.fw_max_loss)))
+        gp = sum(f(x, "pnl") for x in win_x)
+        if gp > 0 and -fee / gp > 0.15:
+            notes.append(T("fw_n_fee", pct=f"{100 * -fee / gp:.0f}%"))
+        if al and aw / -al < 1:
+            notes.append(T("fw_n_rr"))
+        sides = {sd: sum(f(x, "realizedPnl") for x in week if (x.get("direction") or x.get("posSide")) == sd)
+                 for sd in ("long", "short")}
+        if sides["short"] > 0 > sides["long"]:
+            notes.append(T("fw_n_side"))
+        lines += ["", B(T("fw_notes"))] + (notes or [T("fw_n_ok")])
+        return card(head, lines)
+
+    def fut_week_report(self):
+        try:
+            self.tg.send(self.fut_week_text())
+        except Exception as e:
+            log(f"futures week report: {e}")
+            self.tg.send(T("fw_fail", error=str(e)[:150]))
 
     def fut_equity(self):
         """Total equity of the main trading account in USD, or None."""
@@ -2583,6 +2706,8 @@ def main():
                 tg.send(T("paused") if st.d.get("paused") else T("already_on"))
             elif cmd == "/help":
                 tg.send(T("help"))
+            elif cmd == "/futweek":
+                bot.fut_week_report()
             elif cmd == "/history":
                 tg.send(bot.history_text(), inline=[[(TXT["h_csv_btn"], "h_csv")]])
             elif cmd == "cb:h_csv":
@@ -2703,6 +2828,10 @@ def main():
                     st.save()
                     tg.send(text)
                     bot.fut_reminder()                   # separate message, morning and evening only
+            if t.weekday() == 4 and t.hour >= 20 and st.d.get("fut_week_sent") != day and getattr(bot, "fut", None):
+                st.d["fut_week_sent"] = day              # Friday, with the evening summary: weekly futures report
+                st.save()
+                bot.fut_week_report()
         except KeyProblem as e:
             log(f"API key refused: {e}")
             if key_ok:
@@ -3101,6 +3230,26 @@ def selftest():
     o2 = Old2()
     o2.post_order("ETH-USDT", {"x": 1}, "A1L1ETH0", resume=True)
     assert o2.sent == 0, "resume: the old order is taken, nothing new is sent"
+    # ---- weekly futures report (read-only main-account key)
+    eW, sW, bW, outW = fresh("sWeek.json", 2600.0)
+    assert "غير مضبوط" in bW.fut_week_text()
+    nowW = time.time()
+    def pos(coin, side, pnl, fee, hours, days_ago):
+        u = int((nowW - days_ago * 86400) * 1000)
+        return {"instId": f"{coin}-USDT-SWAP", "direction": side, "realizedPnl": str(pnl + fee), "pnl": str(pnl),
+                "fee": str(fee), "fundingFee": "0", "uTime": str(u), "cTime": str(u - int(hours * 3.6e6))}
+    rowsW = [pos("BTC", "short", 40, -1, 10, 1), pos("ETH", "short", 30, -1, 20, 2), pos("SOL", "long", -25, -1, 40, 3),
+             pos("BTC", "long", -10, -0.5, 30, 4), pos("ETH", "short", 5, -0.5, 5, 10)]
+    class FutR:
+        def _req(self, method, path, params=None, body=None, signed=False):
+            assert path == "/api/v5/account/positions-history"
+            return [] if params.get("after") else rowsW
+    bW.fut, bW.fw_max_loss = FutR(), 20.0
+    wt = re.sub("[\u200e\u200f]", "", bW.fut_week_text(nowW))
+    assert "الصفقات 4" in wt and "الرابحة 2" in wt and "+31.50$" in wt, wt             # 39 + 29 - 26 - 10.5
+    assert "الأسبوع السابق: +4.50$" in wt and "أطول من الرابحة" in wt and "1 صفقة خسارتها" in wt, wt
+    assert "Short +68.00$ (2)" in wt and "Long -36.50$ (2)" in wt and "الشورت رابح" in wt, wt
+
     # ---- ledger + outside USDT changes
     eL, sL, bL, outL = fresh("sL.json", 2600.0)
     bL.cash_check()                                          # first read = reference
@@ -3145,7 +3294,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
+          "WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
 
 
 if __name__ == "__main__":
