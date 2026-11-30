@@ -2428,6 +2428,15 @@ class Bot:
         if self.is_b() or btc <= self.arm_px():
             self.place_open(ex.ticker("BTC-USDT")[0], forced=True)
 
+    def loop_secs(self, btc):
+        """Seconds until the next check: 10 while BTC is within 1% of an open BTC order (a fill is noticed fast,
+        so the alts follow within seconds), 60 otherwise. Back to 60 by itself once the price moves away."""
+        st = self.st
+        if st.d.get("paused") or not st.d.get("armed") or not btc:
+            return 60
+        near = any(st.lv(lv)["btc"] == "placed" and btc <= self.px(lv) * 1.01 for lv, _ in LEVELS)
+        return 10 if near else 60
+
     def cash_check(self):
         """USDT on OKX vs what the bot's own trades explain. A gap seen twice in a row (one minute apart, so a limit
         that filled between two reads is not mistaken for it) = money moved from outside: tell + log it."""
@@ -2898,7 +2907,11 @@ def main():
         except Exception as e:
             log(f"error: {e}")
             bot.once_alert("last_err", T("error", error=str(e)[:200]))
-        end = time.time() + 60              # price every 60 s; meanwhile wait for messages (answered at once)
+        try:
+            step = bot.loop_secs(btc)                # 10 s while BTC is within 1% of an open order, else 60 s
+        except Exception:
+            step = 60
+        end = time.time() + step            # meanwhile wait for messages (answered at once)
         while time.time() < end:
             try:
                 handle_commands(wait=min(25, max(1, end - time.time())))
@@ -3299,6 +3312,12 @@ def selftest():
     o2 = Old2()
     o2.post_order("ETH-USDT", {"x": 1}, "A1L1ETH0", resume=True)
     assert o2.sent == 0, "resume: the old order is taken, nothing new is sent"
+    # ---- faster checks only while BTC is close to an open order
+    eV, sV, bV, outV = fresh("sFast.json", 2600.0)
+    eV.px["BTC"] = 59000.0; bV.switch_to_b(59000)
+    p2 = bV.px(52600)
+    assert bV.loop_secs(59000) == 60 and bV.loop_secs(p2 * 1.009) == 10 and bV.loop_secs(p2 * 1.02) == 60
+    sV.d["paused"] = True; assert bV.loop_secs(p2) == 60
     # ---- weekly futures report (read-only main-account key)
     eW, sW, bW, outW = fresh("sWeek.json", 2600.0)
     assert "غير مضبوط" in bW.fut_week_text()
