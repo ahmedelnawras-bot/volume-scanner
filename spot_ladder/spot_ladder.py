@@ -2105,8 +2105,12 @@ class Bot:
         """USDT on OKX vs what the bot's own trades explain. A gap seen twice in a row (one minute apart, so a limit
         that filled between two reads is not mistaken for it) = money moved from outside: tell + log it."""
         st = self.st
-        if st.d.get("paused") or st.d.get("selling") or st.d.get("switching"):
+        if st.d.get("selling") or st.d.get("switching"):
             return
+        if st.d.get("paused") and (st.d.get("armed") or any(
+                st.lv(lv).get("btc") in ("placing", "placed") or st.lv(lv).get("alts") in ("in progress", "buying")
+                for lv, _ in LEVELS)):
+            return                                       # paused with open orders: a fill is not recorded yet
         v = self.ex.usdt_total()
         if v is None:
             return
@@ -2849,6 +2853,12 @@ def selftest():
     assert abs(sF.d["spent"] - spent_before) < 1.0, (sF.d["spent"], spent_before)
     assert sF.d["armed"], "open BTC limits placed again"
     n1 = len(outF); bF.fix_phantom_alts(); assert len(outF) == n1, "runs once"
+    # ---- paused with no open orders: an outside change is still noticed; paused with open limits: no check
+    eP, sP, bP, outP = fresh("sCashPause.json", 2600.0)
+    sP.d["paused"] = True; bP.cash_check(); eP.bal += 94.0; bP.cash_check(); bP.cash_check()
+    assert sum("بدون عملية من البوت" in t for t in outP) == 1 and any("+94.00$" in t for t in outP), (sP.d.get("armed"), [sP.lv(l) for l, _ in LEVELS], outP[-2:])
+    sP.d["armed"] = True; eP.bal += 50.0; bP.cash_check(); bP.cash_check()
+    assert sum("بدون عملية من البوت" in t for t in outP) == 1, "no check while limits are open and paused"
     # ---- ledger + outside USDT changes
     eL, sL, bL, outL = fresh("sL.json", 2600.0)
     bL.cash_check()                                          # first read = reference
