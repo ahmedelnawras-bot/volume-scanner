@@ -200,6 +200,11 @@ TXT = {
     "pb_hist": "📒 السجل",
     "h_title": "📒 سجل العمليات",
     "h_empty": "لا توجد عمليات مسجّلة بعد. يبدأ التسجيل من أول عملية شراء أو بيع بعد هذا التحديث.",
+    "h_cap": "💼 رأس المال",
+    "h_cap_in": "صافي المحوَّل إلى الحساب: {amount}",
+    "h_cap_val": "قيمة الحساب الآن: {amount} (USDT {usdt} + عملات {coins})",
+    "h_cap_pnl": "الربح أو الخسارة الكلية: {pnl} ({pct})",
+    "h_cap_note": "صافي المحوَّل = {base} حتى 30 نوفمبر 02:47، ثم كل تغيّر في USDT من خارج البوت (تحويل داخل أو خارج).",
     "h_now": "🔹 الجولة الحالية ({pname}) · المصروف {spent}",
     "h_coin": "• {coin} | الكمية {qty} | متوسط الشراء {avg} | التكلفة {cost}",
     "h_rounds": "🏁 جولات انتهت بالبيع",
@@ -975,6 +980,12 @@ class TG:
 
 
 # --------------------------------------------------------------------------- state
+# Net USDT moved into the sub-account before the ledger saw transfers (Nour: 1,486.62 + 94 on 2026-11-30 02:46).
+# Every outside USDT change after CAP_TS is added on top of it.
+CAP_BASE = 1580.62
+CAP_TS = 1795999620                                    # 2026-11-30 02:47 Cairo
+
+
 class State:
     """Saved to a JSON file, or to Redis when redis_url is given (Railway wipes files on every restart)."""
 
@@ -2143,6 +2154,21 @@ class Bot:
         st = self.st
         rows = st.ledger()
         out = [B(RLM + TXT["h_title"])]
+        cap = st.d.get("cap") or {"base": CAP_BASE, "ts": CAP_TS}
+        dep = cap["base"] + sum(r.get("usd", 0.0) for r in rows if r.get("side") == "cash" and r.get("ts", 0) > cap["ts"])
+        try:
+            usdt = self.ex.usdt_total()
+            coins = sum(v for _, _, v in self.holdings())
+        except Exception as e:
+            log(f"history value failed: {e}")
+            usdt = None
+        if usdt is not None:
+            val = usdt + coins
+            out += ["", B(T("h_cap")),
+                    item(T("h_cap_in", amount=money(dep, 2))),
+                    item(T("h_cap_val", amount=money(val, 2), usdt=money(usdt, 2), coins=money(coins, 2))),
+                    item(B(T("h_cap_pnl", pnl=f"{val - dep:+,.2f}$", pct=pct(100 * (val / dep - 1)) if dep else "0.0%"))),
+                    I(T("h_cap_note", base=money(cap["base"], 2)))]
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
         if held:
             out += ["", B(T("h_now", pname="Plan " + st.d.get("plan_name", "A"), spent=money(st.d["spent"], 2)))]
@@ -2878,6 +2904,10 @@ def selftest():
     assert sum("بدون عملية من البوت" in t for t in outL) == 1, "told once"
     assert any(r["side"] == "cash" and abs(r["usd"] - 104) < 1e-6 for r in sL.ledger())
     h = re.sub("[\u200e\u200f]", "", bL.history_text())
+    assert "رأس المال" in h and "1,580.62$" in h, h
+    sL.d["cap"] = {"base": 2600.0, "ts": 0}
+    hc = re.sub("[\u200e\u200f]", "", bL.history_text())
+    assert "2,704.00$" in hc, hc                        # 2,600 + the +104 outside change
     assert "سجل العمليات" in h and "شراء BTC" in h and "المستوى 1" in h and "من خارج البوت" in h
     bL.sell_all()
     led = sL.ledger()
