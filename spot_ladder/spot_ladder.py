@@ -848,17 +848,17 @@ class OKX:
     def buy_ioc(self, inst, px, sz, cl_id, resume=False):
         if not self.live:
             return sz, px
-        try:
-            self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
-                                   "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id, resume)
-        except RuntimeError as e:                    # above OKX's price band: resend once at the band
-            lim = self.band_from_error(e)
-            if not lim or lim >= px:
-                raise
-            px = floor_to(lim, self.inst(inst)[2])
-            log(f"{cl_id}: above OKX price band -> retry at {px}")
-            self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
-                                   "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
+        for band_try in range(4):                   # OKX's price band moves every second: follow it a few times
+            try:
+                self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
+                                       "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id, resume)
+                break
+            except RuntimeError as e:                # above the band: resend just under the band OKX names
+                lim = self.band_from_error(e)
+                if not lim or band_try == 3:
+                    raise
+                px = floor_to(min(px, lim) * 0.9995, self.inst(inst)[2])
+                log(f"{cl_id}: above OKX price band ({lim}) -> retry at {px}")
         for _ in range(10):
             time.sleep(0.7)
             o = self.find(inst, cl_id)
@@ -2246,8 +2246,8 @@ class Bot:
             px = floor_to(ask * (1 + self.slip), tick) or ask
             if self.ex.live:
                 hi, _ = self.ex.price_limit(inst)          # OKX rejects buys above its price band
-                if hi and hi < px:
-                    px = floor_to(hi, tick)
+                if hi and hi * 0.999 < px:              # a little under the band: it moves while we send
+                    px = floor_to(hi * 0.999, tick)
             sz = floor_to(left / px, lot)
             if sz < mn:
                 break
@@ -3318,6 +3318,29 @@ def selftest():
     o2 = Old2()
     o2.post_order("ETH-USDT", {"x": 1}, "A1L1ETH0", resume=True)
     assert o2.sent == 0, "resume: the old order is taken, nothing new is sent"
+    # ---- OKX price band moving between tries (51137 twice, then accepted)
+    class Band(OKX):
+        def __init__(self):
+            super().__init__(False); self.live = True; self.sent = []; self.n = 0
+        def find(self, inst, cl):
+            return {"state": "filled", "accFillSz": "0.01", "avgPx": self.sent[-1], "fee": "0", "feeCcy": "ETH"} \
+                if self.n >= 3 else None
+        def inst(self, inst):
+            return (0.0001, 0.0001, 0.01, True)
+        def _req(self, method, path, params=None, body=None, signed=False):
+            self.n += 1
+            self.sent.append(body["px"])
+            if self.n < 3:
+                lim = ["1,652.17", "1,650.40"][self.n - 1]
+                raise RuntimeError(f"code 1: [{{'sCode': '51137', 'sMsg': 'The highest price limit for the buy leg is {lim}. '}}]")
+            return [{}]
+    bd_ = Band()
+    _sleep, time.sleep = time.sleep, (lambda x: None)
+    try:
+        q_, avg_ = bd_.buy_ioc("ETH-USDT", 1656.0, 0.01, "A1L1ETH0")
+    finally:
+        time.sleep = _sleep
+    assert bd_.n == 3 and float(bd_.sent[-1]) < 1650.40 and q_ > 0, bd_.sent
     # ---- faster checks only while BTC is close to an open order
     eV, sV, bV, outV = fresh("sFast.json", 2600.0)
     eV.px["BTC"] = 59000.0; bV.switch_to_b(59000)
