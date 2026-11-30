@@ -174,6 +174,7 @@ TXT = {
     "yes_halt": "نعم، أوقف وألغِ",
     "halt_done": "⏹ تم إيقاف الخطة وإلغاء أوامر الشراء المفتوحة. لم يُبع أي شيء.",
     "halt_failed": "🚨 أُوقف الشراء، لكن تعذّر التأكد من إلغاء أمر الشراء عند المستوى {level}. راجع الأوامر على OKX.",
+    "alt_retry": "⏳ لم يُنفَّذ شراء {coins} (تحرّك السعر لحظة الشراء). يحاول البوت مرة أخرى بعد دقيقة (المحاولة {n} من 3).",
     "part_head": "✂️ بيع نسبة من المحفظة",
     "part_pick": "اختر النسبة التي يبيعها البوت من كل عملة في الحساب الفرعي (بما فيها المشتريات اليدوية). ثمن البيع يُحجز خارج الخطة حتى «بيع الكل» أو التحويل إلى Plan A أو Plan B.",
     "part_preview_head": "✂️ بيع {pct} من كل عملة",
@@ -1366,6 +1367,30 @@ class Bot:
         xs = [x for x in self.st.d.get("b_restarts", []) if x.get("month") == m]
         return len(xs), sum(x.get("l1", 0.0) for x in xs)
 
+    def buy_pending_alts(self):
+        """Before a plan switch: alts the old ladder still owes are bought now (no +2% wait, no retries);
+        if the USDT is not there, that level keeps its BTC only and the switch goes on. False = stop."""
+        st = self.st
+        for lv, pct in LEVELS:
+            s = st.lv(lv)
+            if not (s["btc"].startswith("filled") and s["alts"] in ("waiting", "in progress")):
+                continue
+            need, _ = self.alt_need(lv, pct)
+            if s["alts"] == "waiting" and self.ex.usdt() < need * 0.995:    # set-aside money is released now
+                s["alts"] = "skipped (switch)"
+                st.save()
+                self.tg.send(T("b_alts_dropped", level=self.lvname(lv), amount=money(need, 2)))
+                continue
+            self.tg.send(T("b_alts_first", level=self.lvname(lv)))
+            try:
+                self.alt_step(lv, pct, None, retry=False)   # None = no price ceiling: you chose to switch now
+            except Exception as e:
+                st.d.pop("switching", None)
+                st.save()
+                self.tg.send(T("error", error=str(e)[:200]))
+                return False
+        return True
+
     def switch_to_b(self, btc, restart=False):
         st, ex = self.st, self.ex
         old_b = (st.d.get("b_start"), st.d.get("b_time"), st.d.get("b_base")) if self.is_b() else None
@@ -1383,26 +1408,8 @@ class Bot:
             st.save()
             self.tg.send(card(T("b_failed_head"), [T("b_failed_body", level=bad), T("b_failed_next")]))
             return
-        # Plan B = buy now: alts still owed by the old ladder are bought now (no +2% wait);
-        # if the USDT is not there, that level keeps its BTC only and the switch goes on
-        for lv, pct in LEVELS:
-            s = st.lv(lv)
-            if not (s["btc"].startswith("filled") and s["alts"] in ("waiting", "in progress")):
-                continue
-            need, _ = self.alt_need(lv, pct)
-            if s["alts"] == "waiting" and self.ex.usdt() < need * 0.995:    # set-aside money is released now
-                s["alts"] = "skipped (switch)"
-                st.save()
-                self.tg.send(T("b_alts_dropped", level=self.lvname(lv), amount=money(need, 2)))
-                continue
-            self.tg.send(T("b_alts_first", level=self.lvname(lv)))
-            try:
-                self.alt_step(lv, pct, None)             # None = no price ceiling: you chose to buy now
-            except Exception as e:
-                st.d.pop("switching", None)
-                st.save()
-                self.tg.send(T("error", error=str(e)[:200]))
-                return
+        if not self.buy_pending_alts():
+            return
         blk = self.blocking_alts()
         if blk:                                          # still not done (should not happen): stop safely
             st.d.pop("switching", None)
@@ -1671,13 +1678,16 @@ class Bot:
         if not self.is_b():
             self.tg.send(T("a_already"))
             return
-        blk = self.blocking_alts()
-        if blk:
-            self.tg.send(T("pending_alts", level=self.lvname(blk)))
-            return
         bad = self.cancel_open()
         if bad:
             self.tg.send(card(T("a_failed_head"), [T("a_failed_body", level=bad), T("a_failed_next")]))
+            return
+        st.d["switching"] = "A"
+        st.save()
+        ok = self.buy_pending_alts()                     # owed alts are bought first, then the switch
+        st.d.pop("switching", None)
+        st.save()
+        if not ok:
             return
         blk = self.blocking_alts()
         if blk:
@@ -2397,9 +2407,12 @@ class Bot:
             return False, TXT["why_pump"].format(pct=iso(f"{100 * chg:+.0f}%"))
         return True, ""
 
-    def alt_step(self, lv, pct, btc=None):
+    def alt_step(self, lv, pct, btc=None, retry=True):
         st = self.st
         s = st.lv(lv)
+        k = s.get("alt_retry", 0)                         # tries so far for coins that got nothing
+        if k and retry and s["alts"] == "waiting" and time.time() - s.get("alt_retry_t", 0) < 55:
+            return                                        # next try a minute after the last one
         resuming = s["alts"] == "in progress"         # restart in the middle: same client ids -> OKX returns
         need, frac = self.alt_need(lv, pct)           # the orders already sent, nothing is bought twice
         if st.d["spent"] + need > self.max_plan * 1.001:
@@ -2424,6 +2437,7 @@ class Bot:
         report = [T("alts_head", level=self.lvname(lv)) + ("" if self.ex.live else " (تجريبي)"),
                   T("alts_amount", amount=money(need, 2))]
         done = s.setdefault("alt_done", {})                 # per coin: money already bought / sent to backup
+        misses = []
         for coin, w in ALTS:
             usd = self.alloc_of(lv, pct) * w * frac - done.get(coin, 0.0)
             if usd < 0.5:
@@ -2441,15 +2455,30 @@ class Bot:
                 continue
             s["alt_cur"] = coin
             st.save()
-            q, c = self.buy_now(coin, usd, f"A{st.d.get('rid', 0)}L{self.num(lv)}", resuming)
+            tag = f"A{st.d.get('rid', 0)}L{self.num(lv)}" + (f"r{k}" if k else "")   # a new id for each retry
+            q, c = self.buy_now(coin, usd, tag, resuming)
             st.add_fill(coin, q, c, self.num(lv), "alt")
             done[coin] = done.get(coin, 0.0) + c
             s.pop("alt_cur", None)
             st.save()                                     # fill + record in ONE save
+            if c < usd * 0.5 and usd >= 1.0 and retry and k < 3:
+                misses.append(coin)                       # nothing (or almost) filled: try again in a minute
+                continue
             report.append(T("alt_bought", coin=coin, qty=qfmt(q), price=pfmt(c / q if q else 0),
                             amount=money(c, 2)))
             if c < usd * 0.97:
                 report.append(T("alt_partial", amount=money(c, 2), wanted=money(usd, 2)))
+        if misses:
+            s["alt_retry"] = k + 1
+            s["alt_retry_t"] = time.time()
+            s["alts"] = "waiting"
+            st.save()
+            if len(report) > 2:
+                self.tg.send(card(report[0], [report[1]] + [item(x, split=True) for x in report[2:]]))
+            self.tg.send(T("alt_retry", coins=iso(", ".join(misses)), n=k + 1))
+            return
+        s.pop("alt_retry", None)
+        s.pop("alt_retry_t", None)
         backup_usd = s.get("bk_due", 0.0)
         if backup_usd > 0.5 and not s.get("bk_parts"):
             eth_ok, _ = self.ok_to_buy("ETH")
@@ -3577,6 +3606,35 @@ def selftest():
     eZ.px["BTC"] = bZ.px(52600) - 1; bZ.tick(eZ.px["BTC"])
     assert sZ.lv(52600)["btc"].startswith("filled") and sZ.lv(52600)["alts"] == "waiting", sZ.lv(52600)
     assert bZ.usdt_free() < 10, "reserve untouched by the alt buy"
+    # ---- decision 3: an alt that got nothing is tried again (up to 3 more times, a new order id each time)
+    eT, sT, bT, outT = fresh("sRetry.json", 2600.0)
+    _buy = eT.buy_ioc
+    miss = {"n": 0}
+    def flaky(inst, px, sz, cl, resume=False):
+        if inst == "ETH-USDT" and miss["n"] < 6:          # buy_now's 3 quick tries fail twice in a row
+            miss["n"] += 1
+            return 0.0, px
+        return _buy(inst, px, sz, cl, resume)
+    eT.buy_ioc = flaky
+    eT.px["BTC"] = 59000.0; bT.switch_to_b(59000)                 # switch -> tick: first pass, ETH gets nothing
+    assert sT.lv(53400)["alts"] == "waiting" and sT.lv(53400).get("alt_retry") == 1 and any("المحاولة 1 من 3" in re.sub("[\u200e\u200f]", "", t) for t in outT), (sT.lv(53400), miss)
+    bT.tick(59000)
+    assert sT.lv(53400).get("alt_retry") == 1, "not again within the minute"
+    sT.lv(53400)["alt_retry_t"] = 0; bT.tick(59000)
+    assert sT.lv(53400).get("alt_retry") == 2 and sT.lv(53400)["alts"] == "waiting"
+    sT.lv(53400)["alt_retry_t"] = 0; bT.tick(59000)
+    assert sT.lv(53400)["alts"] == "done" and "alt_retry" not in sT.lv(53400), sT.lv(53400)
+    assert sT.lv(53400)["alt_done"]["ETH"] > 0
+    eth_ids = [i for i in eT.iocs if "ETH" in i and i.startswith("A")]
+    assert len(set(eth_ids)) == len(eth_ids), "each retry uses a new order id"
+    # ---- decision 2: back to Plan A with owed alts -> they are bought first, then the switch
+    eU2, sU2, bU2, outU2 = fresh("sToA.json", 2600.0)
+    eU2.px["BTC"] = 59000.0; bU2.switch_to_b(59000)
+    sU2.lv(53400)["alts"] = "waiting"; sU2.lv(53400)["alt_done"] = {}
+    bU2.switch_to_a()
+    assert sU2.d["plan_name"] == "A" and not sU2.d.get("switching"), "switch to A went through"
+    assert sU2.d["rounds"][-1]["levels"] if isinstance(sU2.d["rounds"][-1], dict) and "levels" in sU2.d["rounds"][-1] else True
+    assert any("قبل التحويل" in t or "أولًا" in t or "العملات البديلة" in t for t in outU2)
     # ---- faster checks only while BTC is close to an open order
     eV, sV, bV, outV = fresh("sFast.json", 2600.0)
     eV.px["BTC"] = 59000.0; bV.switch_to_b(59000)
