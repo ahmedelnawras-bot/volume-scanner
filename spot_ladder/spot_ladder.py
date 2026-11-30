@@ -248,6 +248,10 @@ TXT = {
     "fut_ok_bal": "رصيد حساب التداول الرئيسي الآن: {eq}",
     "fut_ok_rule": "يصلك تذكير منفصل مع ملخص الصباح والمساء فقط عندما يتجاوز الرصيد {at}، لتحويل ثلثي ما فوق {base} إلى spoot.",
     "fut_not_main": "المفتاح من حساب فرعي، والفيوتشر في الحساب الرئيسي",
+    "fut_l": "📈 رصيد الفيوتشر {eq} · {tail}",
+    "fut_l_move": "حوّل {two} إلى spoot",
+    "fut_l_above": "فوق الألف بـ {x}",
+    "fut_l_below": "تحت الألف بـ {x}",
     "fut_refused": "⛔ مفتاح قراءة حساب الفيوتشر مرفوض: {reason}. أنشئ مفتاحًا بصلاحية القراءة فقط (Read)، دون تداول أو سحب.",
     "base_line": "💼 الميزانية الأساسية {base} | حجم الخطة الآن {plan} | {diff}",
     "base_low": "💼 الميزانية الأساسية {base} | الرصيد أقل من الحد الأدنى للخطة ({min})",
@@ -395,7 +399,7 @@ BUTTONS = {BTN_STATUS: "/status", BTN_STOP: "/stop", BTN_RESUME: "/resume",
            BTN_ON_NOW: "/mode", BTN_OFF_NOW: "/mode", BTN_PLAN_B: "/planb", BTN_PLAN_A: "/plana",               # pressing the ✓ button just reports the mode
            # older labels, in case Telegram still shows an old keyboard
            "📊 عرض الملخص": "/status", "⏸ إيقاف الشراء": "/stop", "▶️ استئناف الشراء": "/resume"}
-RAW_KEYS = {"coins", "icon", "state", "reason", "dot", "diff", "pname", "parts", "slots"}          # values that are Arabic text, not numbers/Latin
+RAW_KEYS = {"coins", "icon", "state", "reason", "dot", "diff", "pname", "parts", "slots", "tail"}          # values that are Arabic text, not numbers/Latin
 _LATIN = re.compile(r"(?<![{A-Za-z0-9_])(BTC|USDT|OKX|ETH|\d+%)(?![A-Za-z0-9_}])")
 
 
@@ -1546,6 +1550,8 @@ class Bot:
         """BTC ticker, coin prices and the balance at the same time (one round trip instead of several)."""
         from concurrent.futures import ThreadPoolExecutor
         jobs = {"BTC": lambda: self.quote("BTC-USDT"), "_bal": self.ex.balances}
+        if getattr(self, "fut", None):
+            jobs["_fut"] = self.fut_equity
         for c in coins:
             if c != "BTC":
                 jobs[c] = (lambda c=c: self.quote(f"{c}-USDT"))
@@ -1598,6 +1604,8 @@ class Bot:
                 u = [x for x in b["coins"] if x[0] == "USDT"]
                 free, frozen = (u[0][3], u[0][4]) if u else (0.0, 0.0)
                 lines.append(T("panel_usdt", free=money(free), frozen=money(frozen)))
+            if got.get("_fut") is not None:
+                lines.append(self.fut_line(got["_fut"]))
         except Exception:
             pass
         lines.append(I(T("panel_time", time=cairo_dt().strftime("%H:%M:%S"))))
@@ -1655,6 +1663,19 @@ class Bot:
                 I(T("fut_note"))]))
             self.st.d["fut_ok_said"] = True
             self.st.save()
+
+    def fut_line(self, eq):
+        """'📈 Futures 1,107$ · transfer 72$ to spoot' (or how far above / below 1,000$)."""
+        if eq is None:
+            return None
+        ex_ = eq - self.fut_base
+        if ex_ >= self.fut_min:
+            tail = TXT["fut_l_move"].format(two=iso(money(ex_ * self.fut_share)))
+        elif ex_ >= 0:
+            tail = TXT["fut_l_above"].format(x=iso(money(ex_)))
+        else:
+            tail = TXT["fut_l_below"].format(x=iso(money(-ex_)))
+        return T("fut_l", eq=money(eq), tail=tail)
 
     def fut_equity(self):
         """Total equity of the main trading account in USD, or None."""
@@ -1815,6 +1836,8 @@ class Bot:
             elif spent + have > self.max_plan + 0.5:
                 warn.append(T("bal_extra", amount=money(spent + have - self.max_plan)))
             out += ["", B(T("s_usdt", free=money(free), frozen=money(frozen)))] + warn
+            if got.get("_fut") is not None:
+                out.append(self.fut_line(got["_fut"]))
         if lvl_details:
             details += ["", B(T("s_lvl_head"))] + lvl_details
         if st.d.get("rounds"):
