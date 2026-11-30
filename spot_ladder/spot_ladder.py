@@ -201,22 +201,28 @@ TXT = {
     "h_title": "📒 سجل العمليات",
     "h_empty": "لا توجد عمليات مسجّلة بعد. يبدأ التسجيل من أول عملية شراء أو بيع بعد هذا التحديث.",
     "h_cap": "💼 رأس المال",
-    "h_cap_in": "صافي المحوَّل إلى الحساب: {amount}",
-    "h_cap_val": "قيمة الحساب الآن: {amount} (USDT {usdt} + عملات {coins})",
-    "h_cap_pnl": "الربح أو الخسارة الكلية: {pnl} ({pct})",
-    "h_cap_note": "صافي المحوَّل = {base} حتى 30 نوفمبر 02:47، ثم كل تغيّر في USDT من خارج البوت (تحويل داخل أو خارج).",
-    "h_now": "🔹 الجولة الحالية ({pname}) · المصروف {spent}",
-    "h_coin": "• {coin} | الكمية {qty} | متوسط الشراء {avg} | التكلفة {cost}",
-    "h_rounds": "🏁 جولات انتهت بالبيع",
-    "h_round": "• {time} | {pname} | التكلفة {cost} | المستلم {recv} | {pnl} ({pct})",
-    "h_total": "📈 إجمالي الربح المحقق: {pnl}",
-    "h_last": "🧾 آخر {n} عمليات",
-    "h_buy": "🟢 {t} | شراء {coin} | {qty} × {price} = {usd}{lvl}",
-    "h_sell": "🔴 {t} | بيع {coin} | {qty} × {price} = {usd}",
-    "h_cash": "🏦 {t} | تغيّر رصيد USDT من خارج البوت | {usd}",
-    "h_plan_b": "🔄 {t} | التحويل إلى Plan B من {start}",
-    "h_plan_a": "🔄 {t} | الرجوع إلى Plan A",
-    "h_lvl": " | المستوى {n}",
+    "h_cap_pnl": "📈 الربح الكلي: {pnl} ({pct})",
+    "h_cap_pnl_neg": "📉 الخسارة الكلية: {pnl} ({pct})",
+    "h_cap_in": "↘️ المحوَّل إلى الحساب: {amount}",
+    "h_cap_val": "💰 قيمة الحساب الآن: {amount}",
+    "h_cap_coins": "🪙 منها عملات: {amount}",
+    "h_rounds": "🏁 الجولات المنتهية بالبيع",
+    "h_round": "{dot} {pnl} ({pct}) · {date}",
+    "h_rounds_tot": "المحقق في كل الجولات: {pnl}",
+    "h_now": "🔹 المحفظة الحالية",
+    "h_coin": "▫️ {coin} · {cost} · متوسط {avg}",
+    "h_last": "🧾 آخر العمليات",
+    "h_g_buy": "🟢 شراء المستوى {n} · {usd}",
+    "h_g_buy_nolvl": "🟢 شراء · {usd}",
+    "h_g_sell": "🔴 بيع · {usd}",
+    "h_g_in": "🏦 دخل رصيد · {usd}",
+    "h_g_out": "🏦 خرج رصيد · {usd}",
+    "h_g_plan_b": "🔄 التحويل إلى Plan B من {start}",
+    "h_g_plan_a": "🔄 الرجوع إلى Plan A",
+    "h_g_sub": "{date} · {coins}",
+    "h_g_sub_t": "{date}",
+    "h_n_coins": "{n} عملات",
+    "h_more": "التفاصيل الكاملة (الكميات والأسعار) في ملف CSV.",
     "h_csv_btn": "📄 ملف CSV بكل العمليات",
     "h_csv_cap": "سجل عمليات Spot Ladder حتى {time}",
     "h_csv_fail": "⚠️ تعذّر إرسال ملف السجل. حاول مرة أخرى بعد قليل.",
@@ -375,7 +381,7 @@ BUTTONS = {BTN_STATUS: "/status", BTN_STOP: "/stop", BTN_RESUME: "/resume",
            BTN_ON_NOW: "/mode", BTN_OFF_NOW: "/mode", BTN_PLAN_B: "/planb", BTN_PLAN_A: "/plana",               # pressing the ✓ button just reports the mode
            # older labels, in case Telegram still shows an old keyboard
            "📊 عرض الملخص": "/status", "⏸ إيقاف الشراء": "/stop", "▶️ استئناف الشراء": "/resume"}
-RAW_KEYS = {"icon", "state", "reason", "dot", "diff", "pname", "parts", "slots"}          # values that are Arabic text, not numbers/Latin
+RAW_KEYS = {"coins", "icon", "state", "reason", "dot", "diff", "pname", "parts", "slots"}          # values that are Arabic text, not numbers/Latin
 _LATIN = re.compile(r"(?<![{A-Za-z0-9_])(BTC|USDT|OKX|ETH|\d+%)(?![A-Za-z0-9_}])")
 
 
@@ -1041,6 +1047,30 @@ class State:
                     fh.write(line + "\n")
         except Exception as e:                            # a log line must never stop a trade
             log(f"ledger write failed: {e}")
+
+    def ledger_mark(self, pick, **fields):
+        """Add fields to the ledger rows pick(row) selects (used once to void a false entry). Returns how many."""
+        n = 0
+        try:
+            if self.r is not None:
+                rows = self.r.lrange(self.key + ":ledger", 0, -1)
+                for i, x in enumerate(rows):
+                    rec = json.loads(x)
+                    if pick(rec):
+                        rec.update(fields)
+                        self.r.lset(self.key + ":ledger", i, json.dumps(rec, ensure_ascii=False))
+                        n += 1
+            elif os.path.exists(self._lpath()):
+                recs = [json.loads(x) for x in open(self._lpath(), encoding="utf-8").read().splitlines() if x]
+                for rec in recs:
+                    if pick(rec):
+                        rec.update(fields)
+                        n += 1
+                with open(self._lpath(), "w", encoding="utf-8") as fh:
+                    fh.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs))
+        except Exception as e:
+            log(f"ledger mark failed: {e}")
+        return n
 
     def ledger(self):
         try:
@@ -2104,7 +2134,7 @@ class Bot:
         st.record({"side": "fix", "coins": sorted(bad), "usd": sum(c for _, c in bad.values())})
         names = ", ".join(self.lvname(lv) for lv in lvs) or "-"
         self.tg.send(card(T("fix_head", level=names), [
-            T("fix_body", coins=", ".join(sorted(bad)), amount=money(sum(c for _, c in bad.values()), 2)),
+            T("fix_body", coins=iso(", ".join(sorted(bad))), amount=money(sum(c for _, c in bad.values()), 2)),
             T("fix_next")]))
         for lv, pct in LEVELS:
             if lv in lvs:
@@ -2150,10 +2180,13 @@ class Bot:
         self.tg.send(card(T("cash_head"), [T("cash_body", diff=f"{diff:+,.2f}$", exp=money(exp, 2), now=money(v, 2)),
                                            I(T("cash_why"))]))
 
-    def history_text(self, last_n=12):
+    def history_text(self, groups=8):
         st = self.st
-        rows = st.ledger()
+        rows = [r for r in st.ledger() if not r.get("void")]
         out = [B(RLM + TXT["h_title"])]
+        dshort = lambda t: f"{t[8:10]}/{t[5:7]}" if len(t) >= 10 else t              # '2026-11-30 02:39' -> 30/11
+        dtime = lambda t: f"{dshort(t)} {t[11:16]}" if len(t) >= 16 else dshort(t)
+        # ---- capital: what went in vs what the account is worth now
         cap = st.d.get("cap") or {"base": CAP_BASE, "ts": CAP_TS}
         dep = cap["base"] + sum(r.get("usd", 0.0) for r in rows if r.get("side") == "cash" and r.get("ts", 0) > cap["ts"])
         try:
@@ -2164,46 +2197,66 @@ class Bot:
             usdt = None
         if usdt is not None:
             val = usdt + coins
-            out += ["", B(T("h_cap")),
-                    item(T("h_cap_in", amount=money(dep, 2))),
-                    item(T("h_cap_val", amount=money(val, 2), usdt=money(usdt, 2), coins=money(coins, 2))),
-                    item(B(T("h_cap_pnl", pnl=f"{val - dep:+,.2f}$", pct=pct(100 * (val / dep - 1)) if dep else "0.0%"))),
-                    I(T("h_cap_note", base=money(cap["base"], 2)))]
+            p = val - dep
+            pc = pct(100 * (val / dep - 1)) if dep else "0.0%"
+            out += ["", B(RLM + TXT["h_cap"]),
+                    B(T("h_cap_pnl" if p >= 0 else "h_cap_pnl_neg", pnl=f"{p:+,.2f}$", pct=pc)),
+                    T("h_cap_in", amount=money(dep, 2)),
+                    T("h_cap_val", amount=money(val, 2))]
+            if coins >= 0.5:
+                out.append(T("h_cap_coins", amount=money(coins, 2)))
+        # ---- coins held now
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
         if held:
-            out += ["", B(T("h_now", pname="Plan " + st.d.get("plan_name", "A"), spent=money(st.d["spent"], 2)))]
-            out += [item(T("h_coin", coin=c, qty=qfmt(f["qty"]), avg=pfmt(f["cost"] / f["qty"]),
-                           cost=money(f["cost"], 2))) for c, f in held]
+            out += ["", B(RLM + TXT["h_now"])]
+            out += [T("h_coin", coin=c, cost=money(f["cost"], 2), avg=pfmt(f["cost"] / f["qty"])) for c, f in held]
+        # ---- finished rounds, newest first
         ends = [h for h in st.d.get("history", []) if h.get("spent") or h.get("received")]
         if ends:
-            out += ["", B(T("h_rounds"))]
-            tot = 0.0
-            for h in ends[-8:]:
+            out += ["", B(RLM + TXT["h_rounds"])]
+            for h in reversed(ends[-6:]):
                 sp, rc = h.get("spent", 0.0), h.get("received", 0.0)
-                tot += rc - sp
-                out.append(item(T("h_round", time=h.get("ended", ""), pname="Plan " + h.get("plan", "A"),
-                                  cost=money(sp, 2), recv=money(rc, 2), pnl=f"{rc - sp:+,.2f}$",
-                                  pct=pct(100 * (rc / sp - 1)) if sp else "0.0%")))
-            out.append(B(T("h_total", pnl=f"{sum(h.get('received', 0) - h.get('spent', 0) for h in ends):+,.2f}$")))
-        ev = [r for r in rows if r.get("side") in ("buy", "sell", "cash", "plan")][-last_n:]
-        if ev:
-            out += ["", B(T("h_last", n=len(ev)))]
-            for r in reversed(ev):
-                t = r.get("t", "")
-                if r["side"] == "buy":
-                    lvl = T("h_lvl", n=r["level"]) if r.get("level") else ""
-                    out.append(T("h_buy", t=t, coin=r["coin"], qty=qfmt(r["qty"]), price=pfmt(r["price"]),
-                                 usd=money(r["usd"], 2), lvl=lvl))
-                elif r["side"] == "sell":
-                    out.append(T("h_sell", t=t, coin=r["coin"], qty=qfmt(r["qty"]), price=pfmt(r["price"]),
-                                 usd=money(r["usd"], 2)))
-                elif r["side"] == "cash":
-                    out.append(T("h_cash", t=t, usd=f"{r['usd']:+,.2f}$"))
+                out.append(T("h_round", dot="🟢" if rc >= sp else "🔴", pnl=f"{rc - sp:+,.2f}$",
+                             pct=pct(100 * (rc / sp - 1)) if sp else "0.0%", date=dshort(h.get("ended", ""))))
+            if len(ends) > 1:
+                out.append(I(T("h_rounds_tot", pnl=f"{sum(h.get('received', 0) - h.get('spent', 0) for h in ends):+,.2f}$")))
+        # ---- last operations, grouped (one line per buy / sell / transfer, newest first)
+        grp = []
+        for r in rows:
+            sd = r.get("side")
+            if sd not in ("buy", "sell", "cash", "plan"):
+                continue
+            key = (sd, r.get("t", "")[:16], r.get("level") if sd == "buy" else None)
+            if grp and grp[-1]["key"] == key and sd in ("buy", "sell"):
+                g = grp[-1]
+            else:
+                g = {"key": key, "side": sd, "t": r.get("t", ""), "usd": 0.0, "coins": [], "r": r}
+                grp.append(g)
+            g["usd"] += r.get("usd", 0.0) or 0.0
+            if r.get("coin"):
+                g["coins"].append(r["coin"])
+        if grp:
+            lines = []
+            for g in reversed(grp[-groups:]):
+                r, sd = g["r"], g["side"]
+                if sd == "buy":
+                    head = T("h_g_buy", n=r["level"], usd=money(g["usd"], 2)) if r.get("level") else \
+                        T("h_g_buy_nolvl", usd=money(g["usd"], 2))
+                elif sd == "sell":
+                    head = T("h_g_sell", usd=money(g["usd"], 2))
+                elif sd == "cash":
+                    head = T("h_g_in" if g["usd"] >= 0 else "h_g_out", usd=f"{g['usd']:+,.2f}$")
                 elif r.get("plan") == "B":
-                    out.append(T("h_plan_b", t=t, start=money(r.get("start") or 0)))
+                    head = T("h_g_plan_b", start=money(r.get("start") or 0))
                 else:
-                    out.append(T("h_plan_a", t=t))
-        if not held and not ends and not ev:
+                    head = T("h_g_plan_a")
+                cs = g["coins"]
+                what = iso(cs[0]) if len(cs) == 1 else (TXT["h_n_coins"].format(n=iso(str(len(cs)))) if cs else "")
+                sub = T("h_g_sub", date=dtime(g["t"]), coins=what) if cs else \
+                    T("h_g_sub_t", date=dtime(g["t"]))
+                lines += [head, RLM + "      " + I(sub)]
+            out += ["", B(RLM + TXT["h_last"]), quote(lines, expandable=True), I(T("h_more"))]
+        if not held and not ends and not grp:
             out += ["", T("h_empty")]
         return "\n".join(out)
 
@@ -2212,7 +2265,7 @@ class Bot:
         buf = io.StringIO()
         w = csv.writer(buf)
         cols = ["t", "side", "plan", "level", "kind", "coin", "qty", "price", "usd", "spent", "received", "pnl",
-                "start", "expected", "now", "coins"]
+                "start", "expected", "now", "coins", "void"]
         money_cols = {"usd", "spent", "received", "pnl", "start", "expected", "now"}
 
         def cell(c, v):
@@ -2334,6 +2387,11 @@ def main():
 
     if not key_ok:
         key_alert(key_err)
+    if not st.d.get("void_0018"):                  # false "-103.55" alert from the two-step deploy of 30 Nov
+        st.ledger_mark(lambda r: r.get("side") == "cash" and r.get("t", "").startswith("2026-11-30 00:1")
+                       and -104.0 < r.get("usd", 0) < -103.0, void=True)
+        st.d["void_0018"] = True
+        st.save()
     if key_ok:
         try:
             bot.fix_phantom_alts()
@@ -2904,16 +2962,19 @@ def selftest():
     assert sum("بدون عملية من البوت" in t for t in outL) == 1, "told once"
     assert any(r["side"] == "cash" and abs(r["usd"] - 104) < 1e-6 for r in sL.ledger())
     h = re.sub("[\u200e\u200f]", "", bL.history_text())
-    assert "رأس المال" in h and "1,580.62$" in h, h
+    assert "رأس المال" in h and "الربح الكلي" in h, h
+    assert sL.ledger_mark(lambda r: r.get("side") == "cash", void=True) == 1
+    assert "دخل رصيد" not in re.sub("[\u200e\u200f]", "", bL.history_text()), "void rows hidden"
+    sL.ledger_mark(lambda r: r.get("side") == "cash", void=False)
     sL.d["cap"] = {"base": 2600.0, "ts": 0}
     hc = re.sub("[\u200e\u200f]", "", bL.history_text())
     assert "2,704.00$" in hc, hc                        # 2,600 + the +104 outside change
-    assert "سجل العمليات" in h and "شراء BTC" in h and "المستوى 1" in h and "من خارج البوت" in h
+    assert "سجل العمليات" in h and "شراء المستوى 1" in h and "دخل رصيد" in h and "+104.00$" in h, h
     bL.sell_all()
     led = sL.ledger()
     assert any(r["side"] == "sell" for r in led) and led[-1]["side"] == "round_end"
     print(bL.history_text())
-    assert "جولات انتهت بالبيع" in bL.history_text() and "إجمالي الربح المحقق" in bL.history_text()
+    assert "الجولات المنتهية" in bL.history_text() and "بيع ·" in re.sub("[\u200e\u200f]", "", bL.history_text())
     csv_txt = bL.history_csv().decode("utf-8-sig")
     assert csv_txt.splitlines()[0].startswith("t,side,plan") and len(csv_txt.splitlines()) == len(led) + 1
     assert "e-0" not in csv_txt and ",0.000008" in csv_txt, csv_txt
