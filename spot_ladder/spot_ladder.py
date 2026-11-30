@@ -564,6 +564,12 @@ def fmt(x):
     return s or "0"
 
 
+def next_id(old):
+    """Next order-id counter: +1, but never below the current minute number, so ids stay unique even if the
+    saved state is lost and the counters start again from 0."""
+    return max(int(old or 0) + 1, int(time.time() // 60))
+
+
 def floor_to(x, step):
     return int(x / step + 1e-9) * step
 
@@ -651,13 +657,13 @@ class OKX:
         t = self._req("GET", "/api/v5/market/ticker", {"instId": inst})[0]
         return float(t.get("bidPx") or t["last"])
 
-    def post_order(self, inst, body, cl_id):
+    def post_order(self, inst, body, cl_id, resume=False):
         """Send an order once. If the answer is lost (timeout, retry hitting the duplicate client id),
         ask OKX whether the order exists before calling it a failure - never a blind second order."""
         old = self.find(inst, cl_id)
         if old is not None:
             age = time.time() - float(old.get("cTime") or 0) / 1000 if old.get("cTime") else 0
-            if age > 6 * 3600:                         # same id as an order from hours ago: NOT this order
+            if age > 6 * 3600 and not resume:          # same id as an order from hours ago: NOT this order
                 raise RuntimeError(f"{inst}: client id {cl_id} already used by an older order - nothing sent")
             return
         try:
@@ -799,12 +805,12 @@ class OKX:
                 raise
 
     # ---- immediate buy (alts, backup)
-    def buy_ioc(self, inst, px, sz, cl_id):
+    def buy_ioc(self, inst, px, sz, cl_id, resume=False):
         if not self.live:
             return sz, px
         try:
             self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "buy", "ordType": "ioc",
-                                   "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
+                                   "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id, resume)
         except RuntimeError as e:                    # above OKX's price band: resend once at the band
             lim = self.band_from_error(e)
             if not lim or lim >= px:
@@ -862,6 +868,10 @@ class TG:
         sl = "" if raw else self.status_line()
         if sl:
             text = sl + "\n\n" + text
+        if len(text) > 4000:                                 # Telegram refuses > 4,096: drop the folded details
+            text = re.sub(r"<blockquote expandable>.*?</blockquote>", "", text, flags=re.S)
+            if len(text) > 4000:
+                text = re.sub(r"<[^>]+>", "", text)[:3990] + " …"
         log("TG: " + re.sub(r"</?[a-z][^>]*>", "", text).replace("\n", " | "))
         if not (self.tok and self.chat):
             return
@@ -1270,7 +1280,7 @@ class Bot:
         st.d["levels"] = {}
         st.d["armed"] = False
         st.d["round_base"] = st.d["spent"]
-        st.d["rid"] = st.d.get("rid", 0) + 1            # new client ids: never reuse an old order's id
+        st.d["rid"] = next_id(st.d.get("rid"))           # new client ids: never reuse an old order's id
         st.d["alerts"] = {k: v for k, v in st.d.get("alerts", {}).items() if not k.startswith(("miss", "alt_"))}
         st.save()
 
@@ -1327,7 +1337,7 @@ class Bot:
         self.new_round()                             # fresh ladder from level 1; past buys stay in the portfolio
         base = LEVELS[0][0]
         start = round(ex.ticker("BTC-USDT")[0], 1)
-        st.d["switch_n"] = st.d.get("switch_n", 0) + 1
+        st.d["switch_n"] = next_id(st.d.get("switch_n"))
         st.d.update(plan_name="B", b_start=start, b_base=base, b_time=cairo_dt().strftime("%Y-%m-%d %H:%M"),
                     b_px={str(lv): round(start * lv / base, 1) for lv, _ in LEVELS})
         if st.d.get("paused"):
@@ -1369,7 +1379,7 @@ class Bot:
             return
         s["btc"] = "buying"
         st.save()
-        q, c = self.buy_now("BTC", usd, f"P{st.d.get('switch_n', 1)}L{lv}")
+        q, c = self.buy_now("BTC", usd, f"P{st.d.get('switch_n', 1)}L{lv}", resume)
         if q <= 0:
             s["btc"] = "filled (partial)" if s["prev_qty"] else "waiting"
             st.save()
@@ -1424,7 +1434,7 @@ class Bot:
             self.tg.send(T("sell_cancel_fail", level=bad))
             return
         st.d["selling"] = True
-        st.d["sell_n"] = st.d.get("sell_n", 0) + 1
+        st.d["sell_n"] = next_id(st.d.get("sell_n"))
         st.save()
         n = st.d["sell_n"]
         lines, left, recv = [], [], 0.0
@@ -1475,10 +1485,11 @@ class Bot:
         hist.append({"ended": cairo_dt().strftime("%Y-%m-%d %H:%M"), "plan": st.d.get("plan_name", "A"),
                      "b_start": st.d.get("b_start"), "spent": cost, "received": recv, "fills": st.d["fills"],
                      "rounds": st.d.get("rounds", [])})
-        keep = {"history": hist, "rid": st.d.get("rid", 0) + 1, "sell_n": n, "switch_n": st.d.get("switch_n", 0), "arm_round": st.d["arm_round"],
+        keep = {"history": hist, "rid": next_id(st.d.get("rid")), "sell_n": n, "switch_n": st.d.get("switch_n", 0), "arm_round": st.d["arm_round"],
                 "alive": st.d.get("alive"), "summaries_sent": st.d.get("summaries_sent", {}),
                 "b_history": st.d.get("b_history", []), "cash_ref": st.d.get("cash_ref"),
                 "cash_flow": st.d.get("cash_flow", 0.0)}
+        keep.update({k: st.d[k] for k in ("fut_ok_said", "void_0018", "cap", "panel_id") if k in st.d})
         st.d.clear()
         st.d.update({"levels": {}, "fills": {}, "spent": 0.0, "paused": True, "alerts": {}, "armed": False,
                      "plan_name": "A"}, **keep)
@@ -1943,7 +1954,7 @@ class Bot:
                 return
             if st.d.pop("unfunded", False):
                 self.tg.send(B(T("funded")))
-            st.d["arm_round"] += 1
+            st.d["arm_round"] = next_id(st.d.get("arm_round"))
             lot, mn, tick, _ = ex.inst("BTC-USDT")
             placed = []
             for lv, pct in open_lv:
@@ -1984,6 +1995,12 @@ class Bot:
             if s["btc"] != "placed":
                 continue
             state, q, avg = ex.limit_state("BTC-USDT", s["btc_id"], btc)
+            part = q * avg if state == "partially_filled" else 0.0
+            if abs(part - s.get("part_cost", 0.0)) > 0.01:      # for the outside-money check only
+                s["part_cost"] = part
+                st.save()
+            if state != "partially_filled":
+                s.pop("part_cost", None)
             if state == "filled":
                 s["btc"], s["btc_qty"], s["btc_cost"] = "filled", q, q * avg
                 st.add_fill("BTC", q, q * avg, self.num(lv), "limit")
@@ -2045,7 +2062,7 @@ class Bot:
             self.tg.send(card(T("resized_head"), [T("resized_body", amount=money(plan))] + lines))
 
     # ---- alts for a filled level
-    def buy_now(self, coin, usd, tag):
+    def buy_now(self, coin, usd, tag, resume=False):
         """IOC buys up to `usd`; returns (qty, cost)."""
         inst = f"{coin}-USDT"
         got_q, got_c = 0.0, 0.0
@@ -2061,7 +2078,7 @@ class Bot:
             sz = floor_to(left / px, lot)
             if sz < mn:
                 break
-            q, avg = self.ex.buy_ioc(inst, px, sz, f"{tag}{coin}{attempt}"[:32])
+            q, avg = self.ex.buy_ioc(inst, px, sz, f"{tag}{coin}{attempt}"[:32], resume)
             got_q += q
             got_c += q * avg
             if left - q * avg < max(1.0, usd * 0.02):
@@ -2121,7 +2138,7 @@ class Bot:
                 continue
             s["alt_cur"] = coin
             st.save()
-            q, c = self.buy_now(coin, usd, f"A{st.d.get('rid', 0)}L{self.num(lv)}")
+            q, c = self.buy_now(coin, usd, f"A{st.d.get('rid', 0)}L{self.num(lv)}", resuming)
             st.add_fill(coin, q, c, self.num(lv), "alt")
             done[coin] = done.get(coin, 0.0) + c
             s.pop("alt_cur", None)
@@ -2143,7 +2160,7 @@ class Bot:
                 coin, usd = part[0], part[1]
                 if len(part) > 2:                         # already bought before a restart
                     continue
-                q, c = self.buy_now(coin, usd, f"X{st.d.get('rid', 0)}L{self.num(lv)}")
+                q, c = self.buy_now(coin, usd, f"X{st.d.get('rid', 0)}L{self.num(lv)}", resuming)
                 st.add_fill(coin, q, c, self.num(lv), "backup")
                 part.append(c)
                 st.save()
@@ -2248,8 +2265,10 @@ class Bot:
         """USDT on OKX vs what the bot's own trades explain. A gap seen twice in a row (one minute apart, so a limit
         that filled between two reads is not mistaken for it) = money moved from outside: tell + log it."""
         st = self.st
-        if st.d.get("selling") or st.d.get("switching"):
-            return
+        if st.d.get("selling") or st.d.get("switching") or any(
+                st.lv(lv).get("btc") in ("placing", "buying") or st.lv(lv).get("alts") == "in progress"
+                for lv, _ in LEVELS):
+            return                                       # a buy is half-way: its fill is not recorded yet
         if st.d.get("paused") and (st.d.get("armed") or any(
                 st.lv(lv).get("btc") in ("placing", "placed") or st.lv(lv).get("alts") in ("in progress", "buying")
                 for lv, _ in LEVELS)):
@@ -2262,7 +2281,8 @@ class Bot:
             st.d["cash_ref"], st.d["cash_flow"] = v, 0.0
             st.save()
             return
-        exp = ref + flow
+        exp = ref + flow - sum(st.lv(lv).get("part_cost", 0.0) for lv, _ in LEVELS
+                               if st.lv(lv).get("btc") == "placed")      # partly filled limits (USDT already gone)
         diff = v - exp
         if abs(diff) < 5:
             if flow or abs(v - ref) >= 0.01 or "cash_sus" in st.d:
@@ -2678,9 +2698,10 @@ def main():
             day = t.strftime("%Y-%m-%d")
             for hour, key, title in SCHEDULE:
                 if t.hour >= hour and sent.get(key) != day:
+                    text = bot.summary(btc, title)       # may fail (OKX): then it is tried again next minute
                     sent[key] = day
                     st.save()
-                    tg.send(bot.summary(btc, title))
+                    tg.send(text)
                     bot.fut_reminder()                   # separate message, morning and evening only
         except KeyProblem as e:
             log(f"API key refused: {e}")
@@ -2730,7 +2751,7 @@ def selftest():
             base = {"BTC": (1e-8, 1e-5, 0.1), "PEPE": (1, 100000, 1e-9)}.get(c, (1e-6, 1e-4, 1e-4))
             return base + (c not in self.dead,)
 
-        def buy_ioc(self, inst, px, sz, cl):
+        def buy_ioc(self, inst, px, sz, cl, resume=False):
             self.iocs.append(cl)
             return sz, px
 
@@ -3056,6 +3077,30 @@ def selftest():
     assert sum("بدون عملية من البوت" in t for t in outP) == 1 and any("+94.00$" in t for t in outP), (sP.d.get("armed"), [sP.lv(l) for l, _ in LEVELS], outP[-2:])
     sP.d["armed"] = True; eP.bal += 50.0; bP.cash_check(); bP.cash_check()
     assert sum("بدون عملية من البوت" in t for t in outP) == 1, "no check while limits are open and paused"
+    # ---- review 30 Nov: no false "outside money" alert while a buy is half-way or a limit is partly filled
+    eR, sR, bR, outR = fresh("sReview.json", 2600.0)
+    bR.cash_check()
+    lv1 = LEVELS[0][0]
+    sR.lv(lv1)["btc"] = "placed"; sR.lv(lv1)["part_cost"] = 100.0
+    eR.bal -= 100.0                                     # a limit filled 100$ on OKX, not recorded yet
+    bR.cash_check(); bR.cash_check()
+    assert not any("بدون عملية من البوت" in t for t in outR), "partial fill is not outside money"
+    sR.lv(lv1)["alts"] = "in progress"; eR.bal -= 50.0
+    bR.cash_check(); bR.cash_check()
+    assert not any("بدون عملية من البوت" in t for t in outR), "no check while alts are half-way"
+    # ids stay unique even if the saved state is lost (counters restart from 0)
+    assert next_id(0) >= int(time.time() // 60) and next_id(next_id(0)) == next_id(0) + 1
+    # a resumed buy may re-read its own order even if it is old; a new buy may not
+    class Old2(OKX):
+        def __init__(self):
+            super().__init__(False); self.live = True; self.sent = 0
+        def find(self, inst, cl):
+            return {"state": "filled", "cTime": str(int((time.time() - 86400) * 1000))}
+        def _req(self, method, path, params=None, body=None, signed=False):
+            self.sent += 1
+    o2 = Old2()
+    o2.post_order("ETH-USDT", {"x": 1}, "A1L1ETH0", resume=True)
+    assert o2.sent == 0, "resume: the old order is taken, nothing new is sent"
     # ---- ledger + outside USDT changes
     eL, sL, bL, outL = fresh("sL.json", 2600.0)
     bL.cash_check()                                          # first read = reference
@@ -3100,7 +3145,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
+          "REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
 
 
 if __name__ == "__main__":
