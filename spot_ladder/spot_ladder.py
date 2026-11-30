@@ -35,6 +35,9 @@ Plan (agreed 2026-11-24)
   Sell-all (menu, two confirmations, agreed 2026-11-29): pause, cancel open limits (verified), sell EVERY coin in
              the sub-account (manual buys too) with IOC orders no lower than 1% under the best bid, report, archive
              the run and start Plan A again PAUSED. "Halt" (menu): pause + cancel open limits, nothing sold.
+  Futures rule (agreed 2026-11-29, reminder only): optional READ-ONLY key of the main account
+             (LADDER_FUT_API_KEY / _SECRET / _PASSPHRASE). Above 1,000$ (LADDER_FUT_BASE) by 100$+ the bot reminds
+             you (separate message, at the morning and evening summaries only) to move 2/3 of the excess to spoot. It never moves money; trade/withdraw keys are refused.
   No other selling.
 
 Settings (environment variables, or KEY=VALUE lines in extra.env / .env next to this file)
@@ -236,6 +239,12 @@ TXT = {
     "disarm_failed": "🚨 ارتفع BTC فوق سعر الإلغاء، لكن تعذّر التأكد من إلغاء أمر الشراء عند المستوى {level}. يواصل البوت متابعته ويحاول الإلغاء كل دقيقة. راجع OKX.",
     "confirm_expired": "⌛ انتهت صلاحية هذا التأكيد (٥ دقائق)، ولم يتغيّر شيء. اختر الأمر مرة أخرى إذا أردت.",
     "alts_resume": "♻️ يستكمل البوت شراء العملات البديلة لمستوى {level} بعد انقطاع، دون تكرار ما اشتراه.",
+    "fut_head": "💼 تذكير: رصيد الفيوتشر تجاوز {base}",
+    "fut_body": "الرصيد الآن {eq}، والزيادة {excess}.",
+    "fut_two": "➡️ حسب قاعدتك: حوّل {two} (ثلثا الزيادة) إلى الحساب الفرعي spoot لخطة السبوت.",
+    "fut_one": "الثلث الباقي: {one}.",
+    "fut_note": "البوت يقرأ الرصيد فقط ولا يحوّل شيئًا. بعد التحويل يكبر حجم خطة السبوت تلقائيًا.",
+    "fut_refused": "⛔ مفتاح قراءة حساب الفيوتشر مرفوض: {reason}. أنشئ مفتاحًا بصلاحية القراءة فقط (Read)، دون تداول أو سحب.",
     "base_line": "💼 الميزانية الأساسية {base} | حجم الخطة الآن {plan} | {diff}",
     "base_low": "💼 الميزانية الأساسية {base} | الرصيد أقل من الحد الأدنى للخطة ({min})",
     "diff_below": "أقل بـ {pct}",
@@ -1602,6 +1611,56 @@ class Bot:
         head = B(T("h_price", price=heavy(money(last))))
         return "<blockquote>" + head + "\n" + T("h_chg", dot=dt, pct=pt) + "</blockquote>\n" + RLM + "━━━━━━━━━━━━━━"
 
+    def fut_setup(self):
+        """Optional read-only key of the main account (where the futures are). Refused unless it is READ-ONLY."""
+        self.fut = None
+        self.fut_base = float(os.environ.get("LADDER_FUT_BASE", "1000"))
+        self.fut_share = float(os.environ.get("LADDER_FUT_SHARE", "0.6667"))
+        self.fut_min = float(os.environ.get("LADDER_FUT_MIN_EXCESS", "100"))
+        k = os.environ.get("LADDER_FUT_API_KEY", "").strip()
+        if not k:
+            return
+        f = OKX(False)
+        f.live = True
+        f.key, f.secret = k, os.environ.get("LADDER_FUT_API_SECRET", "").strip()
+        f.pp = os.environ.get("LADDER_FUT_API_PASSPHRASE", "").strip()
+        try:
+            perm = str(f._req("GET", "/api/v5/account/config", signed=True)[0].get("perm", "")).lower()
+        except Exception as e:
+            self.tg.send(T("fut_refused", reason=str(e)[:120]))
+            return
+        if "trade" in perm or "withdraw" in perm:
+            self.tg.send(T("fut_refused", reason=perm))
+            return
+        self.fut = f
+        log("futures reader on (read-only key)")
+
+    def fut_equity(self):
+        """Total equity of the main trading account in USD, or None."""
+        if not getattr(self, "fut", None):
+            return None
+        d = self.fut._req("GET", "/api/v5/account/balance", signed=True)
+        return float(d[0].get("totalEq") or 0) if d else None
+
+    def fut_reminder(self):
+        """Morning and evening only: a separate message when the futures balance is 100$+ above 1,000$."""
+        if not getattr(self, "fut", None):
+            return
+        try:
+            eq = self.fut_equity()
+        except Exception as e:
+            log(f"futures balance: {e}")
+            return
+        if eq is None:
+            return
+        excess = eq - self.fut_base
+        if excess < self.fut_min:
+            return
+        self.tg.send(card(T("fut_head", base=money(self.fut_base)), [
+            T("fut_body", eq=money(eq), excess=money(excess)),
+            B(T("fut_two", two=money(excess * self.fut_share))),
+            T("fut_one", one=money(excess * (1 - self.fut_share))), I(T("fut_note"))]))
+
     def plan_line(self):
         """'base 2,600 | plan now X | below/above by Y%' - every message, right under the status line."""
         st = self.st
@@ -2398,6 +2457,7 @@ def main():
         except Exception as e:
             log(f"phantom fix failed: {e}")
             tg.send(T("error", error=str(e)[:200]))
+    bot.fut_setup()                                   # optional: read-only key of the main (futures) account
     targets = [float(x) for x in os.environ.get("LADDER_TARGETS", "80000,100000,115000").split(",") if x.strip()]
     heartbeat_url = os.environ.get("LADDER_HEARTBEAT_URL", "").strip()
     last_key_check = last_beat = 0.0
@@ -2578,6 +2638,7 @@ def main():
                     sent[key] = day
                     st.save()
                     tg.send(bot.summary(btc, title))
+                    bot.fut_reminder()                   # separate message, morning and evening only
         except KeyProblem as e:
             log(f"API key refused: {e}")
             if key_ok:
@@ -2881,6 +2942,15 @@ def selftest():
     assert OKX.band_from_error("OKX code 1: [{'sCode': '51137', 'sMsg': 'The highest price limit for the buy leg is 1,615.98. '}]") == 1615.98
     assert bc.lvname(52600).startswith("2 (") and bc.num(49200) == 5
     assert bb.coin_slots("BTC").endswith("○○○○○") and bc.coin_slots("BTC").endswith("●○○○○"), bb.coin_slots("BTC")
+    # ---- futures rule: 1,000$ kept, 2/3 of the excess to spot (reminder only, morning/evening)
+    bf = Bot(Fake(), State(os.path.join(d, "sf.json")), tg); bf.fut_base, bf.fut_share, bf.fut_min = 1000.0, 0.6667, 100.0
+    outf = []; bf.tg = TG(); bf.tg.tok = ""; bf.tg.send = lambda t, inline=None: outf.append(t)
+    class FutR:
+        eq = 1450.0
+    bf.fut = FutR(); bf.fut_equity = lambda: bf.fut.eq
+    bf.fut_reminder()
+    assert len(outf) == 1 and "300" in outf[-1] and "150" in outf[-1], outf
+    bf.fut.eq = 1080.0; bf.fut_reminder(); assert len(outf) == 1, "under 1,100$: no reminder"
     # ---- control panel
     ptxt, pbtn = bc.panel()
     assert "لوحة التحكم" in ptxt and "𝟱" in ptxt and any(d == "p_refresh" for r in pbtn for _, d in r)
