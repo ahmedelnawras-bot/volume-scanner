@@ -244,6 +244,10 @@ TXT = {
     "fut_two": "➡️ حسب قاعدتك: حوّل {two} (ثلثا الزيادة) إلى الحساب الفرعي spoot لخطة السبوت.",
     "fut_one": "الثلث الباقي: {one}.",
     "fut_note": "البوت يقرأ الرصيد فقط ولا يحوّل شيئًا. بعد التحويل يكبر حجم خطة السبوت تلقائيًا.",
+    "fut_ok_head": "✅ تم ربط قراءة رصيد الفيوتشر (قراءة فقط، الحساب الرئيسي)",
+    "fut_ok_bal": "رصيد حساب التداول الرئيسي الآن: {eq}",
+    "fut_ok_rule": "يصلك تذكير منفصل مع ملخص الصباح والمساء فقط عندما يتجاوز الرصيد {at}، لتحويل ثلثي ما فوق {base} إلى spoot.",
+    "fut_not_main": "المفتاح من حساب فرعي، والفيوتشر في الحساب الرئيسي",
     "fut_refused": "⛔ مفتاح قراءة حساب الفيوتشر مرفوض: {reason}. أنشئ مفتاحًا بصلاحية القراءة فقط (Read)، دون تداول أو سحب.",
     "base_line": "💼 الميزانية الأساسية {base} | حجم الخطة الآن {plan} | {diff}",
     "base_low": "💼 الميزانية الأساسية {base} | الرصيد أقل من الحد الأدنى للخطة ({min})",
@@ -1625,15 +1629,31 @@ class Bot:
         f.key, f.secret = k, os.environ.get("LADDER_FUT_API_SECRET", "").strip()
         f.pp = os.environ.get("LADDER_FUT_API_PASSPHRASE", "").strip()
         try:
-            perm = str(f._req("GET", "/api/v5/account/config", signed=True)[0].get("perm", "")).lower()
+            cfg = f._req("GET", "/api/v5/account/config", signed=True)[0]
+            perm = str(cfg.get("perm", "")).lower()
         except Exception as e:
             self.tg.send(T("fut_refused", reason=str(e)[:120]))
             return
         if "trade" in perm or "withdraw" in perm:
             self.tg.send(T("fut_refused", reason=perm))
             return
+        if cfg.get("mainUid") and cfg.get("uid") and str(cfg["mainUid"]) != str(cfg["uid"]):
+            self.tg.send(T("fut_refused", reason=TXT["fut_not_main"]))
+            return
         self.fut = f
         log("futures reader on (read-only key)")
+        if not self.st.d.get("fut_ok_said"):
+            try:
+                eq = self.fut_equity()
+            except Exception as e:
+                eq = None
+                log(f"futures balance: {e}")
+            self.tg.send(card(T("fut_ok_head"), [
+                T("fut_ok_bal", eq=money(eq, 2)) if eq is not None else None,
+                T("fut_ok_rule", base=money(self.fut_base), at=money(self.fut_base + self.fut_min)),
+                I(T("fut_note"))]))
+            self.st.d["fut_ok_said"] = True
+            self.st.save()
 
     def fut_equity(self):
         """Total equity of the main trading account in USD, or None."""
