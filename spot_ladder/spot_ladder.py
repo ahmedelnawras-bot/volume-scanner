@@ -1653,13 +1653,10 @@ class Bot:
             plan = st.d.get("plan", spent)
         rs, rp = spent - self.round_base(), plan - self.round_base()
         lines.append(T("s_done", spent=money(rs), plan=money(rp), pct=pct(100 * rs / rp if rp else 0, False)))
-        held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
-        if held:
-            cost = val = 0.0
-            for c, f in held:
-                px = last if c == "BTC" else (got.get(c) or (f["cost"] / f["qty"],))[0]
-                cost += f["cost"]
-                val += f["qty"] * px
+        pf = self.pf_rows(got)
+        if pf:
+            cost = sum(r[2] for r in pf)
+            val = sum(r[3] for r in pf)
             d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
             lines.append(T("panel_pf", value=money(val), dot=d_, pct=p_, pnl=f"{val - cost:+,.2f}$"))
         # balances: spot (whole sub-account) above futures, totals in bold, details under each
@@ -1977,22 +1974,17 @@ class Bot:
                 lvl_details.append(T("s_lvl_detail", n=self.num(lv), parts=parts))
         levels_block = ["", B(T("levels_head")), "\n".join(rows)]
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
-        details = []
-        if held:
+        details = [T("s_avg", coin=c, avg=pfmt(f["cost"] / f["qty"])) for c, f in held]
+        pf = self.pf_rows(got)                                   # live: OKX balances + OKX average cost
+        if pf:
             rows = []
             tot_cost = tot_val = 0.0
-            okx_avg = (got.get("_bal") or {}).get("avg", {}) if isinstance(got.get("_bal"), dict) else {}
-            for coin, f in held:
-                avg = f["cost"] / f["qty"]
-                px = (got.get(coin) or (avg,))[0]
-                val = f["qty"] * px
-                tot_cost += f["cost"]
+            for coin, qty, cost, val, avg, px in pf:
+                tot_cost += cost
                 tot_val += val
-                shown = okx_avg.get(coin) or avg                 # OKX's average cost; the bot's if OKX gives none
-                d_, p_ = dot_pct(100 * (px / shown - 1)) if shown else ("⚪", "0.0%")
+                d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
                 rows.append(T("s_coin", dot=d_, coin=coin, value=money(val), pct=p_, slots=self.coin_slots(coin)))
-                rows.append(RLM + "        " + T("s_coin_avg", avg=pfmt(shown), price=pfmt(px)).lstrip(RLM))
-                details.append(T("s_avg", coin=coin, avg=pfmt(avg)))
+                rows.append(RLM + "        " + T("s_coin_avg", avg=pfmt(avg), price=pfmt(px)).lstrip(RLM))
             d_, p_ = dot_pct(100 * (tot_val / tot_cost - 1)) if tot_cost else ("⚪", "0.0%")
             # something bought -> the portfolio goes above the levels
             out += ["", B(T("s_pf_head", cost=money(tot_cost), value=money(tot_val), dot=d_, pct=p_,
@@ -2433,6 +2425,31 @@ class Bot:
                 self.alt_step(lv, pct, None if self.is_b() else btc)
         if self.is_b() or btc <= self.arm_px():
             self.place_open(ex.ticker("BTC-USDT")[0], forced=True)
+
+    def pf_rows(self, got):
+        """Portfolio lines [(coin, qty, cost, value, avg, price)]. Live: all from OKX - the real balance of every
+        coin (USDT and dust under 0.50$ left out), its value, and OKX's own average cost. Paper or OKX not
+        answering: the bot's records with the live prices."""
+        fills = {c: f for c, f in self.st.d["fills"].items() if f["qty"] > 0}
+        b = got.get("_bal")
+        if self.ex.live and isinstance(b, dict) and b.get("coins") is not None:
+            avg = b.get("avg", {})
+            rows = []
+            for ccy, qty, usd, _, _ in b["coins"]:
+                if ccy == "USDT" or usd < 0.5 or qty <= 0:
+                    continue
+                px = (got.get(ccy) or (usd / qty,))[0]
+                a = avg.get(ccy) or (fills[ccy]["cost"] / fills[ccy]["qty"] if ccy in fills else px)
+                rows.append((ccy, qty, qty * a, qty * px, a, px))
+            order = list(fills)
+            rows.sort(key=lambda r: (order.index(r[0]) if r[0] in order else 99, -r[3]))
+            return rows
+        rows = []
+        for c, f in fills.items():
+            a = f["cost"] / f["qty"]
+            px = (got.get(c) or (a,))[0]
+            rows.append((c, f["qty"], f["cost"], f["qty"] * px, a, px))
+        return rows
 
     def loop_secs(self, btc):
         """Seconds until the next check: 10 while BTC is within 0.5% of an open BTC order (a fill is noticed fast,
