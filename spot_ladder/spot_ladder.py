@@ -2429,12 +2429,12 @@ class Bot:
             self.place_open(ex.ticker("BTC-USDT")[0], forced=True)
 
     def loop_secs(self, btc):
-        """Seconds until the next check: 10 while BTC is within 1% of an open BTC order (a fill is noticed fast,
+        """Seconds until the next check: 10 while BTC is within 0.5% of an open BTC order (a fill is noticed fast,
         so the alts follow within seconds), 60 otherwise. Back to 60 by itself once the price moves away."""
         st = self.st
         if st.d.get("paused") or not st.d.get("armed") or not btc:
             return 60
-        near = any(st.lv(lv)["btc"] == "placed" and btc <= self.px(lv) * 1.01 for lv, _ in LEVELS)
+        near = any(st.lv(lv)["btc"] == "placed" and btc <= self.px(lv) * 1.005 for lv, _ in LEVELS)
         return 10 if near else 60
 
     def cash_check(self):
@@ -2908,7 +2908,7 @@ def main():
             log(f"error: {e}")
             bot.once_alert("last_err", T("error", error=str(e)[:200]))
         try:
-            step = bot.loop_secs(btc)                # 10 s while BTC is within 1% of an open order, else 60 s
+            step = bot.loop_secs(btc)                # 10 s while BTC is within 0.5% of an open order, else 60 s
         except Exception:
             step = 60
         end = time.time() + step            # meanwhile wait for messages (answered at once)
@@ -3316,7 +3316,7 @@ def selftest():
     eV, sV, bV, outV = fresh("sFast.json", 2600.0)
     eV.px["BTC"] = 59000.0; bV.switch_to_b(59000)
     p2 = bV.px(52600)
-    assert bV.loop_secs(59000) == 60 and bV.loop_secs(p2 * 1.009) == 10 and bV.loop_secs(p2 * 1.02) == 60
+    assert bV.loop_secs(59000) == 60 and bV.loop_secs(p2 * 1.004) == 10 and bV.loop_secs(p2 * 1.006) == 60
     sV.d["paused"] = True; assert bV.loop_secs(p2) == 60
     # ---- weekly futures report (read-only main-account key)
     eW, sW, bW, outW = fresh("sWeek.json", 2600.0)
