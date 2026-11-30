@@ -1836,8 +1836,6 @@ class Bot:
             elif spent + have > self.max_plan + 0.5:
                 warn.append(T("bal_extra", amount=money(spent + have - self.max_plan)))
             out += ["", B(T("s_usdt", free=money(free), frozen=money(frozen)))] + warn
-            if got.get("_fut") is not None:
-                out.append(self.fut_line(got["_fut"]))
         if lvl_details:
             details += ["", B(T("s_lvl_head"))] + lvl_details
         if st.d.get("rounds"):
@@ -1854,6 +1852,8 @@ class Bot:
         if not live:
             out.append(I(T("mode_paper")))
         out += [I(x) for x in foot]
+        if got.get("_fut") is not None:                  # futures balance right above the time line
+            out.append(self.fut_line(got["_fut"]))
         out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
         return "\n".join(x for x in out if x is not None)
 
