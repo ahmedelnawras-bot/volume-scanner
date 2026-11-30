@@ -119,6 +119,14 @@ TXT = {
     "a_failed_next": "راجع الأوامر المفتوحة على OKX، ثم اختر «↩️ الرجوع إلى Plan A» من القائمة مرة أخرى.",
     "b_min": "⚠️ لا يمكن التحويل: رصيد USDT أقل من الحد الأدنى للخطة ({min}).",
     "b_all_done": "ℹ️ اكتملت كل مستويات الشراء، ولا يوجد ما يُحوَّل.",
+    "br_confirm": "هل تريد بدء سلم Plan B جديد من السعر الحالي؟",
+    "br_note": "يُلغي البوت أوامر السلم الحالي (بداية {old})، ويبقى ما اشتُري في المحفظة. يبدأ سلم جديد من المستوى 1 بسعر BTC لحظة الضغط على «نعم» (الآن نحو {price})، ويشتري المستوى 1 فورًا، بالـ USDT المتبقي ({cash}).",
+    "br_stats": "🔁 مرات بدء سلم جديد هذا الشهر: {n} · صُرف على المستوى 1 في هذه المرات: {amount}",
+    "br_higher": "⚠️ السعر الآن أعلى من بداية السلم الحالي بـ {pct}: ستشتري المستوى 1 بسعر أعلى من السابق.",
+    "br_lower": "السعر الآن أقل من بداية السلم الحالي بـ {pct}.",
+    "yes_br": "نعم، ابدأ من جديد",
+    "br_done_head": "🔁 بدأ سلم Plan B جديد",
+    "pb_brestart": "🔁 Plan B جديد",
     "b_already": "أنت على Plan B بالفعل منذ {time}، بسعر بداية {start}. لن يُعاد حساب المستويات.",
     "b_resumed": "▶️ تم تشغيل الشراء مع التحويل.",
     "a_confirm": "هل تريد الرجوع إلى Plan A؟",
@@ -153,7 +161,7 @@ TXT = {
     "s_lvl_detail": "• المستوى {n}:\u200f {parts}",
     "s_lvl_skip": "{coin} مستبعدة",
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
-    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\n/futweek تقرير الفيوتشر لآخر 7 أيام (يصل تلقائيًا كل جمعة مع ملخص المساء)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
+    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B، أو بدء سلم Plan B جديد من السعر الحالي إذا كنت عليها (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\n/futweek تقرير الفيوتشر لآخر 7 أيام (يصل تلقائيًا كل جمعة مع ملخص المساء)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{slots}  {dot} {coin} · {value} · {pct}",
     "s_slots_legend": "● اشتُريت في المستوى   ○ لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
@@ -1321,9 +1329,16 @@ class Bot:
                 s["px_at"] = self.px(lv)
         self.st.save()
 
-    def switch_to_b(self, btc):
+    def b_restarts_month(self):
+        """(times a new Plan B ladder was started this month, money of their level 1)."""
+        m = cairo_dt().strftime("%Y-%m")
+        xs = [x for x in self.st.d.get("b_restarts", []) if x.get("month") == m]
+        return len(xs), sum(x.get("l1", 0.0) for x in xs)
+
+    def switch_to_b(self, btc, restart=False):
         st, ex = self.st, self.ex
-        if self.is_b():
+        old_b = (st.d.get("b_start"), st.d.get("b_time"), st.d.get("b_base")) if self.is_b() else None
+        if self.is_b() and not restart:
             self.tg.send(T("b_already", time=st.d.get("b_time", ""), start=money(st.d["b_start"])))
             return
         if self.cash_total() < self.min_plan:
@@ -1364,6 +1379,9 @@ class Bot:
             self.tg.send(T("pending_alts", level=self.lvname(blk)))
             return
         self.new_round()                             # fresh ladder from level 1; past buys stay in the portfolio
+        if old_b:                                    # Plan B again: the old Plan B ladder goes to the history
+            st.d.setdefault("b_history", []).append({"start": old_b[0], "time": old_b[1], "base": old_b[2],
+                                                     "restart": True})
         base = LEVELS[0][0]
         start = round(ex.ticker("BTC-USDT")[0], 1)
         st.d["switch_n"] = next_id(st.d.get("switch_n"))
@@ -1377,12 +1395,15 @@ class Bot:
         st.d["plan"] = plan
         for lv, a in alloc.items():
             st.lv(lv)["alloc"] = a
+        if old_b:
+            st.d.setdefault("b_restarts", []).append({"month": cairo_dt().strftime("%Y-%m"), "start": start,
+                                                      "prev": old_b[0], "l1": alloc.get(base, 0.0)})
         st.d.pop("switching", None)
         st.save()
         rows = [T("b_level_line", px=money(self.px(lv)), orig=money(lv), amount=money(self.alloc_of(lv, p)))
                 for lv, p in LEVELS]
-        st.record({"side": "plan", "plan": "B", "start": start, "budget": plan})
-        self.tg.send(card(T("b_done_head"), [T("b_done_body", start=money(start))] + [item(x) for x in rows]))
+        st.record({"side": "plan", "plan": "B", "start": start, "budget": plan, "restart": bool(old_b)})
+        self.tg.send(card(T("br_done_head" if old_b else "b_done_head"), [T("b_done_body", start=money(start))] + [item(x) for x in rows]))
         self.instant_buy(base)
         now_px = ex.ticker("BTC-USDT")[0]
         self.place_open(now_px, forced=True)
@@ -1518,7 +1539,7 @@ class Bot:
                 "alive": st.d.get("alive"), "summaries_sent": st.d.get("summaries_sent", {}),
                 "b_history": st.d.get("b_history", []), "cash_ref": st.d.get("cash_ref"),
                 "cash_flow": st.d.get("cash_flow", 0.0)}
-        keep.update({k: st.d[k] for k in ("fut_ok_said", "void_0018", "cap", "panel_id") if k in st.d})
+        keep.update({k: st.d[k] for k in ("fut_ok_said", "void_0018", "cap", "panel_id", "b_restarts") if k in st.d})
         st.d.clear()
         st.d.update({"levels": {}, "fills": {}, "spent": 0.0, "paused": True, "alerts": {}, "armed": False,
                      "plan_name": "A"}, **keep)
@@ -1669,8 +1690,9 @@ class Bot:
         L = lambda k: TXT[k]
         buttons = [[(L("pb_refresh"), "p_refresh"), (L("pb_full"), "p_full")],
                    [(L("pb_stop"), "p_stop"), (L("pb_resume"), "p_resume")],
-                   [(L("pb_plana"), "p_plana") if self.is_b() else (L("pb_planb"), "p_planb"), (L("pb_hist"), "p_hist")],
-                   [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")]]
+                   [(L("pb_plana"), "p_plana"), (L("pb_brestart"), "p_planb")] if self.is_b() else
+                   [(L("pb_planb"), "p_planb"), (L("pb_hist"), "p_hist")],
+                   [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")]] + ([[(L("pb_hist"), "p_hist")]] if self.is_b() else [])
         return text, buttons
 
     def price_line(self):
@@ -2738,11 +2760,25 @@ def main():
                     tg.send(T("h_csv_fail"))
             elif cmd in ("/status", "/start"):
                 tg.send(bot.summary(ex.ticker("BTC-USDT")[0]))
-            elif cmd == "/planb":
-                if bot.is_b():
-                    tg.send(T("b_already", time=st.d.get("b_time", ""), start=money(st.d["b_start"])))
-                    continue
+            elif cmd == "/planb" and bot.is_b():           # Plan B again: a new ladder from the current price
                 p_now = ex.ticker("BTC-USDT")[0]
+                old = st.d["b_start"]
+                n, l1 = bot.b_restarts_month()
+                lines = [T("br_note", old=money(old), price=money(p_now), cash=money(bot.cash_total())),
+                         T("br_stats", n=n, amount=money(l1))]
+                d = 100 * (p_now / old - 1)
+                if d > 0.05:
+                    lines.append(B(T("br_higher", pct=f"{d:.1f}%")))
+                elif d < -0.05:
+                    lines.append(T("br_lower", pct=f"{-d:.1f}%"))
+                if st.d.get("paused"):
+                    lines.append(T("b_confirm_paused"))
+                asked["b"] = time.time()
+                asked["b_restart"] = True
+                tg.send(card(T("br_confirm"), lines), inline=[[(TXT["yes_br"], "b_yes"), (TXT["cancel"], "b_no")]])
+            elif cmd == "/planb":
+                p_now = ex.ticker("BTC-USDT")[0]
+                asked.pop("b_restart", None)
                 base, rest = LEVELS[0][0], list(LEVELS)
                 lines = [T("b_confirm_note", price=money(p_now), cash=money(bot.cash_total())),
                          T("b_confirm_avg", avg_b=money(bot.avg_px([(p_now * lv / base, w) for lv, w in rest])),
@@ -2754,7 +2790,7 @@ def main():
             elif cmd == "cb:b_yes":
                 if not fresh_ok("b"):
                     continue
-                bot.switch_to_b(ex.ticker("BTC-USDT")[0])
+                bot.switch_to_b(ex.ticker("BTC-USDT")[0], restart=bool(asked.pop("b_restart", None)) and bot.is_b())
             elif cmd == "/plana":
                 if not bot.is_b():
                     tg.send(T("a_already"))
@@ -3061,6 +3097,17 @@ def selftest():
     n_lim, start = len(eb.paper_limits), sb.d["b_start"]
     eb.px["BTC"] = 61000.0; bb.switch_to_b(61000)          # pressing again: no recompute, no new orders
     assert sb.d["b_start"] == start and len(eb.paper_limits) == n_lim and any("بالفعل" in t for t in outb)
+    eR2, sR2, bR2, outR2 = fresh("sRestart.json", 2600.0)  # Plan B again = new ladder from the current price
+    eR2.px["BTC"] = 59000.0; bR2.switch_to_b(59000)
+    spent1, n1 = sR2.d["spent"], len(sR2.d.get("rounds", []))
+    eR2.px["BTC"] = 60000.0; bR2.switch_to_b(60000, restart=True)
+    assert sR2.d["b_start"] == 60000 and bR2.px(52600) == round(60000 * 52600 / 53400, 1)
+    assert sR2.lv(53400)["btc"] == "filled" and sR2.d["spent"] > spent1, "level 1 bought again at the new start"
+    assert len(sR2.d["rounds"]) == n1 + 1 and sR2.d["round_base"] == spent1, "old ladder archived, buys kept"
+    assert bR2.b_restarts_month()[0] == 1 and bR2.b_restarts_month()[1] > 0 and any("سلم Plan B جديد" in t for t in outR2)
+    assert sR2.d["b_history"][-1]["start"] == 59000 and sR2.d["b_history"][-1].get("restart")
+    btns = bR2.panel()[1]
+    assert ("🔁 Plan B جديد", "p_planb") in btns[2] and ("↩️ Plan A", "p_plana") in btns[2]
     eb.px["BTC"] = 59000 * 1.19; bb.tick(eb.px["BTC"])     # +18% above the start -> cancel
     assert not sb.d["armed"] and sb.lv(52600)["btc"] == "waiting"
     eb.px["BTC"] = 59500.0; bb.tick(59500); assert not sb.d["armed"]
