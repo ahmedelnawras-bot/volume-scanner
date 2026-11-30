@@ -191,6 +191,11 @@ TXT = {
     "panel_title": "🎛 لوحة التحكم",
     "panel_arm": "🎯 تُوضع الأوامر عند {arm} ({pct})",
     "panel_usdt": "🏦 USDT المتاح {free} · المحجوز {frozen}",
+    "panel_pf": "🧾 المحفظة {value} · {dot} {pnl} ({pct})",
+    "panel_bal": "💼 الأرصدة",
+    "panel_spot": "🏦 السبوت: {total}",
+    "panel_spot_sub": "USDT متاح {free} · محجوز {frozen}",
+    "panel_fut": "📈 الفيوتشر: {eq}",
     "panel_time": "🕒 آخر تحديث {time}",
     "pb_refresh": "🔄 تحديث",
     "pb_full": "📊 الملخص الكامل",
@@ -1610,7 +1615,7 @@ class Bot:
         dt, pt = dot_pct(100 * chg)
         lines = ["<blockquote>" + B(T("h_price", price=heavy(money(last)))) + "\n" + T("h_chg", dot=dt, pct=pt) +
                  "</blockquote>",
-                 B(T("status_off" if st.d.get("paused") else "status_on") + self.label()[1])]
+                 B(T("status_off" if st.d.get("paused") else "status_on") + self.label()[1]), ""]
         nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
         if nxt:
             lines.append(T("s_next", n=self.num(nxt[0]), price=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / last - 1))))
@@ -1631,18 +1636,29 @@ class Bot:
                 cost += f["cost"]
                 val += f["qty"] * px
             d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
-            lines.append(T("s_pf_head", cost=money(cost), value=money(val), dot=d_, pct=p_, pnl=f"{val - cost:+,.2f}$"))
+            lines.append(T("panel_pf", value=money(val), dot=d_, pct=p_, pnl=f"{val - cost:+,.2f}$"))
+        # balances: spot (whole sub-account) above futures, totals in bold, details under each
+        bal = []
+        sub = lambda x: RLM + "      " + x.lstrip(RLM)
         try:
             b = got.get("_bal")
             if b:
                 u = [x for x in b["coins"] if x[0] == "USDT"]
                 free, frozen = (u[0][3], u[0][4]) if u else (0.0, 0.0)
-                lines.append(T("panel_usdt", free=money(free), frozen=money(frozen)))
+                total = b.get("total_usd") or sum(x[2] for x in b["coins"])
+                bal += [B(T("panel_spot", total=money(total))),
+                        sub(T("panel_spot_sub", free=money(free), frozen=money(frozen)))]
             if got.get("_fut") is not None:
-                lines.append(self.fut_line(got["_fut"]))
-        except Exception:
-            pass
-        lines.append(I(T("panel_time", time=cairo_dt().strftime("%H:%M:%S"))))
+                eq = got["_fut"]
+                ex_ = eq - self.fut_base
+                tail = TXT["fut_l_move"].format(two=iso(money(ex_ * self.fut_share))) if ex_ >= self.fut_min else \
+                    TXT["fut_l_above" if ex_ >= 0 else "fut_l_below"].format(x=iso(money(abs(ex_))))
+                bal += [B(T("panel_fut", eq=money(eq))), sub(RLM + tail)]
+        except Exception as e:
+            log(f"panel balances: {e}")
+        if bal:
+            lines += ["", B(RLM + TXT["panel_bal"])] + bal
+        lines += ["", I(T("panel_time", time=cairo_dt().strftime("%H:%M:%S")))]
         text = B(RLM + TXT["panel_title"]) + "\n\n" + "\n".join(lines)
         L = lambda k: TXT[k]
         buttons = [[(L("pb_refresh"), "p_refresh"), (L("pb_full"), "p_full")],
