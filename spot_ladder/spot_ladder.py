@@ -163,10 +163,11 @@ TXT = {
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
     "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B، أو بدء سلم Plan B جديد من السعر الحالي إذا كنت عليها (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\n/futweek تقرير الفيوتشر لآخر 7 أيام (يصل تلقائيًا كل جمعة مع ملخص المساء)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{slots}  {dot} {coin} · {value} · {pct}",
+    "s_coin_avg": "متوسط الشراء {avg} · الآن {price}",
     "s_slots_legend": "● اشتُريت في المستوى   ○ لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
     "s_details": "📋 التفاصيل",
-    "s_avg": "• {coin} | متوسط الشراء {avg} | السعر الآن {price}",
+    "s_avg": "• {coin} | متوسط سجل البوت (شامل الرسوم) {avg}",
     "s_acct": "• في الحساب: {coin} {qty} ≈ {amount}",
     "halt_confirm": "هل تريد إيقاف الخطة وإلغاء أوامر الشراء المفتوحة؟",
     "halt_note": "يتوقف الشراء، وتُلغى أوامر BTC المفتوحة على OKX ويعود رصيدها متاحًا. لا يُباع أي شيء. للتشغيل لاحقًا اختر «▶️ تشغيل الشراء» من القائمة.",
@@ -773,14 +774,16 @@ class OKX:
         if not d:
             return {"total_usd": 0.0, "coins": []}
         f = lambda v: float(v) if v not in (None, "") else 0.0
-        coins = []
+        coins, avg = [], {}
         for x in d[0].get("details", []):
             qty = f(x.get("eq") or x.get("cashBal"))
             if qty <= 0:
                 continue
             coins.append((x.get("ccy", "?"), qty, f(x.get("eqUsd")), f(x.get("availBal")), f(x.get("frozenBal"))))
+            if f(x.get("openAvgPx")) > 0:                  # OKX's own average cost of the coin (trading account)
+                avg[x.get("ccy", "?")] = f(x.get("openAvgPx"))
         coins.sort(key=lambda c: -c[2])
-        return {"total_usd": f(d[0].get("totalEq")), "coins": coins}
+        return {"total_usd": f(d[0].get("totalEq")), "coins": coins, "avg": avg}
 
     def usdt(self):
         if not self.live:
@@ -1978,15 +1981,18 @@ class Bot:
         if held:
             rows = []
             tot_cost = tot_val = 0.0
+            okx_avg = (got.get("_bal") or {}).get("avg", {}) if isinstance(got.get("_bal"), dict) else {}
             for coin, f in held:
                 avg = f["cost"] / f["qty"]
                 px = (got.get(coin) or (avg,))[0]
                 val = f["qty"] * px
                 tot_cost += f["cost"]
                 tot_val += val
-                d_, p_ = dot_pct(100 * (val / f["cost"] - 1)) if f["cost"] else ("⚪", "0.0%")
+                shown = okx_avg.get(coin) or avg                 # OKX's average cost; the bot's if OKX gives none
+                d_, p_ = dot_pct(100 * (px / shown - 1)) if shown else ("⚪", "0.0%")
                 rows.append(T("s_coin", dot=d_, coin=coin, value=money(val), pct=p_, slots=self.coin_slots(coin)))
-                details.append(T("s_avg", coin=coin, avg=pfmt(avg), price=pfmt(px)))
+                rows.append(RLM + "        " + T("s_coin_avg", avg=pfmt(shown), price=pfmt(px)).lstrip(RLM))
+                details.append(T("s_avg", coin=coin, avg=pfmt(avg)))
             d_, p_ = dot_pct(100 * (tot_val / tot_cost - 1)) if tot_cost else ("⚪", "0.0%")
             # something bought -> the portfolio goes above the levels
             out += ["", B(T("s_pf_head", cost=money(tot_cost), value=money(tot_val), dot=d_, pct=p_,
