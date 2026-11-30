@@ -242,7 +242,8 @@ TXT = {
     "h_cap_val": "💰 قيمة الحساب الآن: {amount}",
     "h_cap_coins": "🪙 منها عملات: {amount}",
     "h_rounds": "🏁 الجولات المنتهية بالبيع",
-    "h_round": "{dot} {pnl} ({pct}) · {date}",
+    "h_round": "{dot} {pnl} ({pct}) · {date}{part}",
+    "h_round_part": " · ✂️ بيع {pct}",
     "h_rounds_tot": "المحقق في كل الجولات: {pnl}",
     "h_now": "🔹 المحفظة الحالية",
     "h_coin": "▫️ {coin} · {cost} · متوسط {avg}",
@@ -454,7 +455,7 @@ BUTTONS = {BTN_STATUS: "/status", BTN_STOP: "/stop", BTN_RESUME: "/resume",
            BTN_ON_NOW: "/mode", BTN_OFF_NOW: "/mode", BTN_PLAN_B: "/planb", BTN_PLAN_A: "/plana",               # pressing the ✓ button just reports the mode
            # older labels, in case Telegram still shows an old keyboard
            "📊 عرض الملخص": "/status", "⏸ إيقاف الشراء": "/stop", "▶️ استئناف الشراء": "/resume"}
-RAW_KEYS = {"coins", "icon", "state", "reason", "dot", "diff", "pname", "parts", "slots", "tail"}          # values that are Arabic text, not numbers/Latin
+RAW_KEYS = {"coins", "icon", "state", "reason", "dot", "diff", "pname", "parts", "slots", "tail", "part"}          # values that are Arabic text, not numbers/Latin
 _LATIN = re.compile(r"(?<![{A-Za-z0-9_])(BTC|USDT|OKX|ETH|\d+%)(?![A-Za-z0-9_}])")
 
 
@@ -750,8 +751,18 @@ class OKX:
         """Sell at least at px (IOC). Returns (qty sold, net price received)."""
         if not self.live:
             return sz, px
-        self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "sell", "ordType": "ioc",
-                               "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
+        for band_try in range(4):                   # OKX's band moves: resend just above the lowest price it names
+            try:
+                self.post_order(inst, {"instId": inst, "tdMode": "cash", "side": "sell", "ordType": "ioc",
+                                       "px": fmt(px), "sz": fmt(sz), "clOrdId": cl_id}, cl_id)
+                break
+            except RuntimeError as e:
+                lim = self.band_from_error(e)
+                if not lim or band_try == 3:
+                    raise
+                tick = self.inst(inst)[2]
+                px = floor_to(max(px, lim) * 1.0005, tick) + tick
+                log(f"{cl_id}: under OKX price band ({lim}) -> retry at {px}")
         for _ in range(10):
             time.sleep(0.7)
             o = self.find(inst, cl_id)
@@ -1361,7 +1372,7 @@ class Bot:
         if self.is_b() and not restart:
             self.tg.send(T("b_already", time=st.d.get("b_time", ""), start=money(st.d["b_start"])))
             return
-        if self.cash_total() < self.min_plan:
+        if self.cash_total() + self.reserve() < self.min_plan:      # the switch releases the set-aside money
             self.tg.send(T("b_min", min=money(self.min_plan)))
             return
         st.d["switching"] = "B"
@@ -1379,7 +1390,7 @@ class Bot:
             if not (s["btc"].startswith("filled") and s["alts"] in ("waiting", "in progress")):
                 continue
             need, _ = self.alt_need(lv, pct)
-            if s["alts"] == "waiting" and self.usdt_free() < need * 0.995:
+            if s["alts"] == "waiting" and self.ex.usdt() < need * 0.995:    # set-aside money is released now
                 s["alts"] = "skipped (switch)"
                 st.save()
                 self.tg.send(T("b_alts_dropped", level=self.lvname(lv), amount=money(need, 2)))
@@ -1509,7 +1520,9 @@ class Bot:
         st.save()
         n = st.d["sell_n"]
         lines, left, recv = [], [], 0.0
-        for coin, qty, _ in self.holdings():
+        for coin, qty, usd in self.holdings():
+            if usd < 0.5:                                # dust left by earlier sells is not worth an order
+                continue
             got_q, got_c, rest, why = self.sell_coin(coin, qty, f"S{n}")
             if why:
                 left.append(T("sell_left", coin=coin, qty=qfmt(qty), reason=why))
@@ -1522,6 +1535,7 @@ class Bot:
                 st.save()
                 lines.append(T("sell_line", coin=coin, qty=qfmt(got_q), price=pfmt(got_c / got_q), amount=money(got_c, 2)))
             if rest > 0 and rest * (got_c / got_q if got_q else 0) >= 0.5 or (rest > 0 and got_q == 0):
+                lot, mn = ex.inst(f"{coin}-USDT")[:2]
                 left.append(T("sell_left", coin=coin, qty=qfmt(rest),
                               reason=TXT["why_dust"] if floor_to(rest, lot) < mn else TXT["why_nofill"]))
         cost = st.d["spent"]
@@ -1586,6 +1600,9 @@ class Bot:
         h = self.holdings()
         if not h:
             return None
+        h = [x for x in h if x[2] >= 1.0]                 # dust is left alone
+        if not h:
+            return None
         lines = [T("part_item", coin=c, qty=qfmt(q * frac), amount=money(v * frac, 2)) for c, q, v in h]
         lines += ["", B(T("part_total", amount=money(sum(v for _, _, v in h) * frac, 2))), I(T("part_after"))]
         return card(T("part_preview_head", pct=f"{100 * frac:.0f}%"), lines)
@@ -1602,7 +1619,9 @@ class Bot:
         st.save()
         n = st.d["sell_n"]
         lines, left, recv, cost_sold = [], [], 0.0, 0.0
-        for coin, qty, _ in self.holdings():
+        for coin, qty, usd in self.holdings():
+            if usd < 1.0:                                # dust is left alone
+                continue
             got_q, got_c, rest, why = self.sell_coin(coin, qty * frac, f"P{n}")
             if why:
                 left.append(T("sell_left", coin=coin, qty=qfmt(qty * frac), reason=why))
@@ -2660,8 +2679,10 @@ class Bot:
             out += ["", B(RLM + TXT["h_rounds"])]
             for h in reversed(ends[-6:]):
                 sp, rc = h.get("spent", 0.0), h.get("received", 0.0)
+                part = TXT["h_round_part"].format(pct=iso(f"{100 * h['partial']:.0f}%")) if h.get("partial") else ""
                 out.append(T("h_round", dot="🟢" if rc >= sp else "🔴", pnl=f"{rc - sp:+,.2f}$",
-                             pct=pct(100 * (rc / sp - 1)) if sp else "0.0%", date=dshort(h.get("ended", ""))))
+                             pct=pct(100 * (rc / sp - 1)) if sp else "0.0%", date=dshort(h.get("ended", "")),
+                             part=part))
             if len(ends) > 1:
                 out.append(I(T("h_rounds_tot", pnl=f"{sum(h.get('received', 0) - h.get('spent', 0) for h in ends):+,.2f}$")))
         # ---- last operations, grouped (one line per buy / sell / transfer, newest first)
@@ -2923,7 +2944,7 @@ def main():
                 p_now = ex.ticker("BTC-USDT")[0]
                 old = st.d["b_start"]
                 n, l1 = bot.b_restarts_month()
-                lines = [T("br_note", old=money(old), price=money(p_now), cash=money(bot.cash_total())),
+                lines = [T("br_note", old=money(old), price=money(p_now), cash=money(bot.cash_total() + bot.reserve())),
                          T("br_stats", n=n, amount=money(l1))]
                 d = 100 * (p_now / old - 1)
                 if d > 0.05:
@@ -2939,7 +2960,7 @@ def main():
                 p_now = ex.ticker("BTC-USDT")[0]
                 asked.pop("b_restart", None)
                 base, rest = LEVELS[0][0], list(LEVELS)
-                lines = [T("b_confirm_note", price=money(p_now), cash=money(bot.cash_total())),
+                lines = [T("b_confirm_note", price=money(p_now), cash=money(bot.cash_total() + bot.reserve())),
                          T("b_confirm_avg", avg_b=money(bot.avg_px([(p_now * lv / base, w) for lv, w in rest])),
                            avg_a=money(bot.avg_px(rest)))]
                 if st.d.get("paused"):
@@ -2955,7 +2976,7 @@ def main():
                     tg.send(T("a_already"))
                     continue
                 asked["a"] = time.time()
-                tg.send(card(T("a_confirm"), [T("a_confirm_note", arm=money(bot.arm), cash=money(bot.cash_total()))]),
+                tg.send(card(T("a_confirm"), [T("a_confirm_note", arm=money(bot.arm), cash=money(bot.cash_total() + bot.reserve()))]),
                         inline=[[(TXT["yes_a"], "a_yes"), (TXT["cancel"], "a_no")]])
             elif cmd == "cb:a_yes":
                 if not fresh_ok("a"):
@@ -3541,6 +3562,21 @@ def selftest():
     sQ.lv(53400)["alts"] = "in progress"; n_ = len(outQ); bQ.sell_part(0.25)
     assert any("قيد التنفيذ" in t for t in outQ[n_:]), "no partial sell while a buy is half-way"
     sQ.lv(53400)["alts"] = "done"
+    # ---- sell-all with a coin that cannot be sold in full (below OKX's minimum) must not stop half-way
+    eD, sD, bD, outD = fresh("sDust.json", 2600.0)
+    eD.px["BTC"] = 59000.0; bD.switch_to_b(59000); bD.tick(59000)
+    _inst = eD.inst
+    eD.inst = lambda inst: (1.0, 10 ** 9, 0.0001, True) if inst == "PEPE-USDT" else _inst(inst)
+    bD.sell_all()
+    assert not sD.d.get("selling") and sD.d["plan_name"] == "A" and any("لم تُبع" in t or "بقيت" in t for t in outD)
+    eD.inst = _inst
+    # ---- set-aside money is never spent: a level whose alts would need it waits instead
+    eZ, sZ, bZ, outZ = fresh("sReserve.json", 2600.0)
+    eZ.px["BTC"] = 59000.0; bZ.switch_to_b(59000); bZ.tick(59000)
+    sZ.d["reserve"] = eZ.usdt() - 5.0                  # almost all free USDT is set aside
+    eZ.px["BTC"] = bZ.px(52600) - 1; bZ.tick(eZ.px["BTC"])
+    assert sZ.lv(52600)["btc"].startswith("filled") and sZ.lv(52600)["alts"] == "waiting", sZ.lv(52600)
+    assert bZ.usdt_free() < 10, "reserve untouched by the alt buy"
     # ---- faster checks only while BTC is close to an open order
     eV, sV, bV, outV = fresh("sFast.json", 2600.0)
     eV.px["BTC"] = 59000.0; bV.switch_to_b(59000)
