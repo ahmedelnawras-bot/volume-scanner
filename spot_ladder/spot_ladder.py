@@ -161,7 +161,7 @@ TXT = {
     "s_lvl_detail": "• المستوى {n}:\u200f {parts}",
     "s_lvl_skip": "{coin} مستبعدة",
     "s_pf_head": "🧾 المحفظة · التكلفة {cost} · القيمة {value} · {dot} {pnl} ({pct})",
-    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B، أو بدء سلم Plan B جديد من السعر الحالي إذا كنت عليها (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\n/futweek تقرير الفيوتشر لآخر 7 أيام (يصل تلقائيًا كل جمعة مع ملخص المساء)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
+    "help": "❓ الأوامر المتاحة (اكتبها أو استخدم أزرار لوحة التحكم):\n/panel لوحة التحكم\n/status الملخص الكامل\n/stop إيقاف الشراء (مع تأكيد)\n/resume تشغيل الشراء\n/planb التحويل إلى Plan B، أو بدء سلم Plan B جديد من السعر الحالي إذا كنت عليها (مع تأكيد)\n/plana الرجوع إلى Plan A (مع تأكيد)\n/halt إيقاف الخطة وإلغاء الأوامر (مع تأكيد)\n/sellall بيع الكل وإيقاف الخطة (تأكيدان)\n/sellpart بيع نسبة (25% أو 50% أو 75%) من كل عملة؛ الثمن يُحجز خارج الخطة (تأكيدان)\n/history سجل العمليات والأرباح (+ ملف CSV)\n/futweek تقرير الفيوتشر لآخر 7 أيام (يصل تلقائيًا كل جمعة مع ملخص المساء)\nأي رسالة أخرى تكتبها تعرض لوحة التحكم.",
     "s_coin": "{slots}  {dot} {coin} · {value} · {pct}",
     "s_coin_avg": "متوسط الشراء {avg} · الآن {price}",
     "s_slots_legend": "● اشتُريت في المستوى   ○ لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
@@ -174,6 +174,23 @@ TXT = {
     "yes_halt": "نعم، أوقف وألغِ",
     "halt_done": "⏹ تم إيقاف الخطة وإلغاء أوامر الشراء المفتوحة. لم يُبع أي شيء.",
     "halt_failed": "🚨 أُوقف الشراء، لكن تعذّر التأكد من إلغاء أمر الشراء عند المستوى {level}. راجع الأوامر على OKX.",
+    "part_head": "✂️ بيع نسبة من المحفظة",
+    "part_pick": "اختر النسبة التي يبيعها البوت من كل عملة في الحساب الفرعي (بما فيها المشتريات اليدوية). ثمن البيع يُحجز خارج الخطة حتى «بيع الكل» أو التحويل إلى Plan A أو Plan B.",
+    "part_preview_head": "✂️ بيع {pct} من كل عملة",
+    "part_item": "• {coin} · {qty} ≈ {amount}",
+    "part_total": "القيمة التقريبية: {amount}",
+    "part_after": "أوامر الشراء المفتوحة تبقى كما هي، والسلم يستمر. ثمن البيع يُحجز ولا يُستخدم في أي شراء.",
+    "part_final": "⚠️ تأكيد نهائي: سيبيع البوت {pct} من كل عملة بسعر السوق الآن. لا يمكن التراجع بعد التنفيذ.",
+    "part_go": "✂️ بيع الآن",
+    "part_busy": "⏳ يوجد شراء قيد التنفيذ الآن. حاول بعد دقيقة.",
+    "part_done_head": "✅ تم بيع {pct} من المحفظة",
+    "part_cost": "📈 مقارنة بتكلفة البوت للجزء المبيع ({cost}): {pnl} ({pct})",
+    "part_reserved": "🔒 المُجنَّب الآن من البيع الجزئي: {amount} (خارج الخطة، لا يُستخدم في الشراء)",
+    "part_broken": "⚠️ انقطع البيع الجزئي قبل اكتماله. ما بِيع مسجّل وثمنه محجوز؛ راجع المحفظة قبل المحاولة مرة أخرى.",
+    "reserve_line": "🔒 مُجنَّب من البيع الجزئي: {amount} (خارج الخطة)",
+    "reserve_released": "🔓 عاد المبلغ المُجنَّب ({amount}) إلى الخطة.",
+    "reserve_out": "🔒 خُصم {amount} من المُجنَّب بسبب سحب USDT من الحساب. المُجنَّب الآن: {left}",
+    "pb_part": "✂️ بيع نسبة",
     "sell_head": "🛑 بيع كل العملات وإيقاف الخطة",
     "sell_list": "سيبيع البوت كل العملات في الحساب الفرعي مقابل USDT، بما فيها المشتريات اليدوية:",
     "sell_item": "• {coin} · {qty} ≈ {amount}",
@@ -204,7 +221,7 @@ TXT = {
     "panel_bal": "💼 الأرصدة",
     "panel_sum": "🧮 المجموع: {total}",
     "panel_spot": "🏦 السبوت: {total}",
-    "panel_spot_sub": "USDT متاح {free} · محجوز {frozen}",
+    "panel_spot_sub": "USDT متاح {free} · في الأوامر {frozen}",
     "panel_fut": "📈 الفيوتشر: {eq}",
     "panel_time": "🕒 آخر تحديث {time}",
     "pb_refresh": "🔄 تحديث",
@@ -1006,7 +1023,7 @@ class TG:
             log("telegram menu failed: " + str(e).replace(self.tok, "<token>"))
 
     PANEL_CMDS = {"p_refresh": "/panel_refresh", "p_full": "/status", "p_stop": "/stop", "p_resume": "/resume",
-                  "p_planb": "/planb", "p_plana": "/plana", "p_halt": "/halt", "p_sell": "/sellall",
+                  "p_planb": "/planb", "p_plana": "/plana", "p_halt": "/halt", "p_sell": "/sellall", "p_part": "/sellpart",
                   "p_hist": "/history"}
 
     def commands(self, wait=0):
@@ -1362,7 +1379,7 @@ class Bot:
             if not (s["btc"].startswith("filled") and s["alts"] in ("waiting", "in progress")):
                 continue
             need, _ = self.alt_need(lv, pct)
-            if s["alts"] == "waiting" and ex.usdt() < need * 0.995:
+            if s["alts"] == "waiting" and self.usdt_free() < need * 0.995:
                 s["alts"] = "skipped (switch)"
                 st.save()
                 self.tg.send(T("b_alts_dropped", level=self.lvname(lv), amount=money(need, 2)))
@@ -1382,6 +1399,7 @@ class Bot:
             self.tg.send(T("pending_alts", level=self.lvname(blk)))
             return
         self.new_round()                             # fresh ladder from level 1; past buys stay in the portfolio
+        self.release_reserve()                       # money put aside by partial sells goes back into the plan
         if old_b:                                    # Plan B again: the old Plan B ladder goes to the history
             st.d.setdefault("b_history", []).append({"start": old_b[0], "time": old_b[1], "base": old_b[2],
                                                      "restart": True})
@@ -1427,7 +1445,7 @@ class Bot:
             s["btc"] = "filled"
             st.save()
             return
-        if not resume and ex.usdt() < usd * 0.995:
+        if not resume and self.usdt_free() < usd * 0.995:
             self.tg.send(T("b_nofund", price=money(self.px(lv))))
             return
         s["btc"] = "buying"
@@ -1492,31 +1510,10 @@ class Bot:
         n = st.d["sell_n"]
         lines, left, recv = [], [], 0.0
         for coin, qty, _ in self.holdings():
-            inst = f"{coin}-USDT"
-            try:
-                lot, mn, tick, ok = ex.inst(inst)
-            except Exception:
-                lot, mn, tick, ok = 1, float("inf"), 1, False
-            if not ok:
-                left.append(T("sell_left", coin=coin, qty=qfmt(qty), reason=TXT["why_noinst"]))
+            got_q, got_c, rest, why = self.sell_coin(coin, qty, f"S{n}")
+            if why:
+                left.append(T("sell_left", coin=coin, qty=qfmt(qty), reason=why))
                 continue
-            got_q = got_c = 0.0
-            rest = qty
-            for attempt in range(3):
-                sz = floor_to(rest, lot)
-                if sz < mn:
-                    break
-                px = floor_to(ex.bid(inst) * 0.99, tick) or tick          # never below 1% under the best bid
-                if ex.live:
-                    _, lo = ex.price_limit(inst)                          # ... nor below OKX's price band
-                    if lo and lo > px:
-                        px = lo
-                q, avg = ex.sell_ioc(inst, px, sz, f"S{n}{coin}{attempt}"[:32])
-                got_q += q
-                got_c += q * avg
-                rest -= q
-                if q <= 0:
-                    break
             recv += got_c
             if got_q > 0:
                 st.d["cash_flow"] = st.d.get("cash_flow", 0.0) + got_c
@@ -1550,6 +1547,106 @@ class Bot:
         msg.append(I(T("sell_reset")))
         self.tg.send(card(T("sell_done_head"), msg))
 
+    def sell_coin(self, coin, qty, tag):
+        """IOC sells of up to qty, never under 1% below the best bid nor under OKX's band.
+        Returns (sold qty, USDT received, qty left, reason if the coin cannot be sold at all)."""
+        ex = self.ex
+        inst = f"{coin}-USDT"
+        try:
+            lot, mn, tick, ok = ex.inst(inst)
+        except Exception:
+            lot, mn, tick, ok = 1, float("inf"), 1, False
+        if not ok:
+            return 0.0, 0.0, qty, TXT["why_noinst"]
+        got_q = got_c = 0.0
+        rest = qty
+        for attempt in range(3):
+            sz = floor_to(rest, lot)
+            if sz < mn:
+                break
+            px = floor_to(ex.bid(inst) * 0.99, tick) or tick
+            if ex.live:
+                _, lo = ex.price_limit(inst)
+                if lo and lo > px:
+                    px = lo
+            q, avg = ex.sell_ioc(inst, px, sz, f"{tag}{coin}{attempt}"[:32])
+            got_q += q
+            got_c += q * avg
+            rest -= q
+            if q <= 0:
+                break
+        return got_q, got_c, rest, ""
+
+    def busy(self):
+        st = self.st
+        return st.d.get("selling") or st.d.get("switching") or st.d.get("part_selling") or any(
+            st.lv(lv).get("btc") in ("placing", "buying") or st.lv(lv).get("alts") == "in progress" for lv, _ in LEVELS)
+
+    def part_preview(self, frac):
+        h = self.holdings()
+        if not h:
+            return None
+        lines = [T("part_item", coin=c, qty=qfmt(q * frac), amount=money(v * frac, 2)) for c, q, v in h]
+        lines += ["", B(T("part_total", amount=money(sum(v for _, _, v in h) * frac, 2))), I(T("part_after"))]
+        return card(T("part_preview_head", pct=f"{100 * frac:.0f}%"), lines)
+
+    def sell_part(self, frac):
+        """Sell frac of every coin; the bot's records shrink by what was sold; the USDT is put aside (reserve)
+        until sell-all or a plan switch. Open buy orders and the ladder are untouched."""
+        st = self.st
+        if self.busy():
+            self.tg.send(T("part_busy"))
+            return
+        st.d["part_selling"] = True
+        st.d["sell_n"] = next_id(st.d.get("sell_n"))
+        st.save()
+        n = st.d["sell_n"]
+        lines, left, recv, cost_sold = [], [], 0.0, 0.0
+        for coin, qty, _ in self.holdings():
+            got_q, got_c, rest, why = self.sell_coin(coin, qty * frac, f"P{n}")
+            if why:
+                left.append(T("sell_left", coin=coin, qty=qfmt(qty * frac), reason=why))
+                continue
+            if got_q <= 0:
+                left.append(T("sell_left", coin=coin, qty=qfmt(qty * frac), reason=TXT["why_nofill"]))
+                continue
+            f = st.d["fills"].get(coin)
+            c_part = 0.0
+            if f and f["qty"] > 0:                       # the bot's own records shrink by the sold share
+                k = min(1.0, got_q / f["qty"])
+                c_part = f["cost"] * k
+                f["qty"] -= f["qty"] * k
+                f["cost"] -= c_part
+            spent0 = st.d["spent"]
+            if spent0 > 0 and c_part:
+                st.d["round_base"] = max(0.0, self.round_base() * (1 - c_part / spent0))
+                st.d["spent"] = max(0.0, spent0 - c_part)
+                if st.d.get("plan"):
+                    st.d["plan"] = max(0.0, st.d["plan"] - c_part)
+            st.d["reserve"] = self.reserve() + got_c
+            st.d["cash_flow"] = st.d.get("cash_flow", 0.0) + got_c
+            st.record({"side": "sell", "coin": coin, "qty": got_q, "price": got_c / got_q, "usd": got_c,
+                       "plan": st.d.get("plan_name", "A"), "kind": "partial"})
+            st.save()
+            recv += got_c
+            cost_sold += c_part
+            lines.append(T("sell_line", coin=coin, qty=qfmt(got_q), price=pfmt(got_c / got_q), amount=money(got_c, 2)))
+        st.d.pop("part_selling", None)
+        pct_txt = f"{100 * frac:.0f}%"
+        if recv > 0:
+            st.d.setdefault("history", []).append({"ended": cairo_dt().strftime("%Y-%m-%d %H:%M"),
+                                                   "plan": st.d.get("plan_name", "A"), "spent": cost_sold,
+                                                   "received": recv, "partial": frac})
+            st.record({"side": "round_end", "kind": "partial", "spent": cost_sold, "received": recv,
+                       "pnl": recv - cost_sold})
+        st.save()
+        msg = lines + left + ["", B(T("sell_recv", amount=money(recv, 2)))]
+        if cost_sold > 0:
+            msg.append(T("part_cost", cost=money(cost_sold, 2), pnl=f"{recv - cost_sold:+,.2f}$",
+                         pct=pct(100 * (recv / cost_sold - 1))))
+        msg.append(B(T("part_reserved", amount=money(self.reserve(), 2))))
+        self.tg.send(card(T("part_done_head", pct=pct_txt), msg))
+
     def switch_to_a(self):
         st = self.st
         if not self.is_b():
@@ -1574,15 +1671,31 @@ class Bot:
             st.d.pop(k, None)
         st.d["plan_name"] = "A"
         st.save()
+        self.release_reserve()
         st.record({"side": "plan", "plan": "A"})
         self.tg.send(B(T("a_done", arm=money(self.arm))))
 
     # ---- plan size: from the USDT in the sub-account, clamped to [min_plan, max_plan]
+    def reserve(self):
+        return self.st.d.get("reserve", 0.0)
+
+    def usdt_free(self):
+        """USDT the bot may spend: OKX available minus what partial sells put aside."""
+        return self.ex.usdt() - self.reserve()
+
+    def release_reserve(self):
+        r = self.reserve()
+        if r > 0:
+            self.st.d.pop("reserve", None)
+            self.st.save()
+            self.st.record({"side": "reserve", "usd": -r, "note": "released"})
+            self.tg.send(T("reserve_released", amount=money(r, 2)))
+
     def cash_total(self):
         v = self.ex.usdt_total()
         if v is None:                                    # paper: a pretend balance
             return max(0.0, self.paper_cash - self.st.d["spent"])
-        return v
+        return max(0.0, v - self.reserve())              # money put aside by partial sells is not in the plan
 
     def alloc_of(self, lv, pct):
         """Money for one level (BTC + alts). Set when its limit is placed; before that: share of the plan."""
@@ -1670,7 +1783,8 @@ class Bot:
                 total = b.get("total_usd") or sum(x[2] for x in b["coins"])
                 tot.append(total)
                 bal += [B(T("panel_spot", total=money(total))),
-                        sub(T("panel_spot_sub", free=money(free), frozen=money(frozen)))]
+                        sub(T("panel_spot_sub", free=money(max(0.0, free - self.reserve())), frozen=money(frozen)))]
+
             if got.get("_fut") is not None:
                 eq = got["_fut"]
                 tot.append(eq)
@@ -1680,6 +1794,8 @@ class Bot:
                 bal += [B(T("panel_fut", eq=money(eq))), sub(RLM + tail)]
         except Exception as e:
             log(f"panel balances: {e}")
+        if self.reserve() > 0:                                   # money put aside by partial sells
+            bal.insert(2 if len(bal) >= 2 and got.get("_bal") else 0, sub(B(T("reserve_line", amount=money(self.reserve(), 2)))))
         if bal:
             lines += ["", B(RLM + TXT["panel_bal"])]
             if len(tot) == 2:                                    # spot + futures together first
@@ -1692,7 +1808,8 @@ class Bot:
                    [(L("pb_stop"), "p_stop"), (L("pb_resume"), "p_resume")],
                    [(L("pb_plana"), "p_plana"), (L("pb_brestart"), "p_planb")] if self.is_b() else
                    [(L("pb_planb"), "p_planb"), (L("pb_hist"), "p_hist")],
-                   [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")]] + ([[(L("pb_hist"), "p_hist")]] if self.is_b() else [])
+                   [(L("pb_halt"), "p_halt"), (L("pb_sell"), "p_sell")],
+                   [(L("pb_part"), "p_part")] + ([(L("pb_hist"), "p_hist")] if self.is_b() else [])]
         return text, buttons
 
     def price_line(self):
@@ -2011,7 +2128,9 @@ class Bot:
                 warn.append(T("bal_short", have=f"{have:,.0f}", need=f"{need:,.0f}", gap=f"{need - have:,.0f}"))
             elif spent + have > self.max_plan + 0.5:
                 warn.append(T("bal_extra", amount=money(spent + have - self.max_plan)))
-            out += ["", B(T("s_usdt", free=money(free), frozen=money(frozen)))] + warn
+            out += ["", B(T("s_usdt", free=money(max(0.0, free - self.reserve())), frozen=money(frozen)))] + warn
+            if self.reserve() > 0:
+                out.append(B(T("reserve_line", amount=money(self.reserve(), 2))))
         if lvl_details:
             details += ["", B(T("s_lvl_head"))] + lvl_details
         if st.d.get("rounds"):
@@ -2107,7 +2226,7 @@ class Bot:
                             T("missed_body"), T("missed_next", level=self.lvname(lv))]))
                 return
             need = sum(alloc[lv] * BTC_W for lv, pct in open_lv if st.lv(lv)["btc"] == "waiting")
-            if ex.usdt() < need * 0.995:
+            if self.usdt_free() < need * 0.995:
                 st.d["unfunded"] = True
                 self.once_alert("btc_bal", card(T("nofund_head"), [
                     T("nofund_body", price=money(btc), arm=money(self.arm_px()), amount=f"{need:,.2f}"),
@@ -2202,7 +2321,7 @@ class Bot:
         if not grow:
             return
         extra = sum((a - st.lv(lv).get("alloc", 0)) * BTC_W for lv, a in grow)
-        if ex.usdt() < extra * 0.995:
+        if self.usdt_free() < extra * 0.995:
             return
         lot, mn, tick, _ = ex.inst("BTC-USDT")
         lines = []
@@ -2275,7 +2394,7 @@ class Bot:
                 T("altfar_body", price=money(btc), ceiling=money(ceiling)),
                 T("altfar_next", ceiling=money(ceiling))]))
             return
-        if not resuming and self.ex.usdt() < need * 0.995:
+        if not resuming and self.usdt_free() < need * 0.995:
             self.once_alert(f"alt_bal{lv}", card(T("altfund_head"), [T("altfund_body", level=self.lvname(lv), amount=f"{need:,.2f}"),
                 T("altfund_next", ceiling=money(ceiling))]))
             return
@@ -2464,7 +2583,7 @@ class Bot:
         """USDT on OKX vs what the bot's own trades explain. A gap seen twice in a row (one minute apart, so a limit
         that filled between two reads is not mistaken for it) = money moved from outside: tell + log it."""
         st = self.st
-        if st.d.get("selling") or st.d.get("switching") or any(
+        if st.d.get("selling") or st.d.get("switching") or st.d.get("part_selling") or any(
                 st.lv(lv).get("btc") in ("placing", "buying") or st.lv(lv).get("alts") == "in progress"
                 for lv, _ in LEVELS):
             return                                       # a buy is half-way: its fill is not recorded yet
@@ -2495,6 +2614,10 @@ class Bot:
             st.save()
             return
         st.record({"side": "cash", "usd": diff, "expected": exp, "now": v})
+        if diff < 0 and self.reserve() > 0:              # a withdrawal takes the put-aside money first
+            took = min(self.reserve(), -diff)
+            st.d["reserve"] = self.reserve() - took
+            self.tg.send(T("reserve_out", amount=money(took, 2), left=money(self.reserve(), 2)))
         st.d["cash_ref"], st.d["cash_flow"] = v, 0.0
         st.d.pop("cash_sus", None)
         st.save()
@@ -2607,6 +2730,9 @@ class Bot:
         return ("\ufeff" + buf.getvalue()).encode("utf-8")      # BOM: Excel opens Arabic/UTF-8 correctly
 
     def tick(self, btc):
+        if self.st.d.pop("part_selling", None):
+            self.st.save()
+            self.tg.send(T("part_broken"))
         if self.st.d.pop("selling", None):
             self.st.d["paused"] = True
             self.st.save()
@@ -2731,6 +2857,7 @@ def main():
         if t0.hour >= hour:
             sent.setdefault(key, t0.strftime("%Y-%m-%d"))
     sell_ask = {}                                      # two-step sell confirmation: stage -> time
+    part_ask = {}                                      # same for a partial sell (+ the chosen fraction)
     asked = {}                                         # when a confirmation was shown (they expire after 5 min)
 
     def fresh_ok(key):
@@ -2867,6 +2994,41 @@ def main():
                     tg.send(T("sell_expired"))
                     continue
                 bot.sell_all()
+            elif cmd == "/sellpart":
+                if not bot.holdings():
+                    tg.send(T("sell_none"))
+                    continue
+                part_ask.clear()
+                tg.send(card(T("part_head"), [T("part_pick")]),
+                        inline=[[("25%", "part_25"), ("50%", "part_50"), ("75%", "part_75")], [(TXT["cancel"], "part_no")]])
+            elif cmd in ("cb:part_25", "cb:part_50", "cb:part_75"):
+                frac = int(cmd.split("_")[1]) / 100
+                preview = bot.part_preview(frac)
+                if not preview:
+                    tg.send(T("sell_none"))
+                    continue
+                part_ask.clear()
+                part_ask.update(one=time.time(), frac=frac)
+                tg.send(preview, inline=[[(TXT["sell_next"], "part_1"), (TXT["cancel"], "part_no")]])
+            elif cmd == "cb:part_1":
+                if time.time() - part_ask.get("one", 0) > 300:
+                    part_ask.clear()
+                    tg.send(T("sell_expired"))
+                    continue
+                part_ask["two"] = time.time()
+                tg.send(card(T("part_final", pct=f"{100 * part_ask['frac']:.0f}%"), [I(T("sell_final_note"))]),
+                        inline=[[(TXT["part_go"], "part_go"), (TXT["cancel"], "part_no")]])
+            elif cmd == "cb:part_go":
+                ok = time.time() - part_ask.get("two", 0) <= 60
+                frac = part_ask.get("frac")
+                part_ask.clear()
+                if not ok or not frac:
+                    tg.send(T("sell_expired"))
+                    continue
+                bot.sell_part(frac)
+            elif cmd == "cb:part_no":
+                part_ask.clear()
+                tg.send(T("sell_cancelled"))
             elif cmd == "cb:sell_no":
                 sell_ask.clear()
                 tg.send(T("sell_cancelled"))
@@ -3358,6 +3520,27 @@ def selftest():
     finally:
         time.sleep = _sleep
     assert bd_.n == 3 and float(bd_.sent[-1]) < 1650.40 and q_ > 0, bd_.sent
+    # ---- partial sell: part of every coin sold, money put aside (reserve) until sell-all or a plan switch
+    eQ, sQ, bQ, outQ = fresh("sPart.json", 2600.0)
+    eQ.px["BTC"] = 59000.0; bQ.switch_to_b(59000); bQ.tick(59000)
+    btc0, spent0, plan0 = sQ.d["fills"]["BTC"]["qty"], sQ.d["spent"], sQ.d.get("plan")
+    allocs0 = {lv: sQ.lv(lv).get("alloc") for lv, _ in LEVELS}
+    cash0 = bQ.cash_total()
+    bQ.sell_part(0.5)
+    assert abs(sQ.d["fills"]["BTC"]["qty"] - btc0 / 2) < 1e-9 and abs(sQ.d["spent"] - spent0 / 2) < 0.5, sQ.d["spent"]
+    assert bQ.reserve() > 0 and any("المُجنَّب الآن" in t for t in outQ)
+    assert {lv: sQ.lv(lv).get("alloc") for lv, _ in LEVELS} == allocs0, "open orders untouched"
+    assert sQ.lv(52600)["btc"] == "placed" and not sQ.d.get("paused"), "ladder goes on"
+    assert any(r.get("kind") == "partial" for r in sQ.ledger()), "partial sell in the ledger"
+    assert sQ.d["history"][-1].get("partial") == 0.5
+    assert "مُجنَّب من البيع الجزئي" in re.sub("[\u200e\u200f]", "", bQ.panel()[0])
+    assert ("✂️ بيع نسبة", "p_part") in [b for row in bQ.panel()[1] for b in row]
+    r0 = bQ.reserve(); bQ.switch_to_b(59500, restart=True)
+    assert bQ.reserve() == 0 and any("عاد المبلغ المُجنَّب" in t for t in outQ), "plan switch releases it"
+    sQ.d["reserve"] = 10.0
+    sQ.lv(53400)["alts"] = "in progress"; n_ = len(outQ); bQ.sell_part(0.25)
+    assert any("قيد التنفيذ" in t for t in outQ[n_:]), "no partial sell while a buy is half-way"
+    sQ.lv(53400)["alts"] = "done"
     # ---- faster checks only while BTC is close to an open order
     eV, sV, bV, outV = fresh("sFast.json", 2600.0)
     eV.px["BTC"] = 59000.0; bV.switch_to_b(59000)
@@ -3428,7 +3611,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch")
 
 
 if __name__ == "__main__":
