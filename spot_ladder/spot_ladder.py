@@ -193,6 +193,7 @@ TXT = {
     "panel_usdt": "🏦 USDT المتاح {free} · المحجوز {frozen}",
     "panel_pf": "🧾 المحفظة {value} · {dot} {pnl} ({pct})",
     "panel_bal": "💼 الأرصدة",
+    "panel_sum": "🧮 المجموع: {total}",
     "panel_spot": "🏦 السبوت: {total}",
     "panel_spot_sub": "USDT متاح {free} · محجوز {frozen}",
     "panel_fut": "📈 الفيوتشر: {eq}",
@@ -1638,7 +1639,7 @@ class Bot:
             d_, p_ = dot_pct(100 * (val / cost - 1)) if cost else ("⚪", "0.0%")
             lines.append(T("panel_pf", value=money(val), dot=d_, pct=p_, pnl=f"{val - cost:+,.2f}$"))
         # balances: spot (whole sub-account) above futures, totals in bold, details under each
-        bal = []
+        bal, tot = [], []
         sub = lambda x: RLM + "      " + x.lstrip(RLM)
         try:
             b = got.get("_bal")
@@ -1646,10 +1647,12 @@ class Bot:
                 u = [x for x in b["coins"] if x[0] == "USDT"]
                 free, frozen = (u[0][3], u[0][4]) if u else (0.0, 0.0)
                 total = b.get("total_usd") or sum(x[2] for x in b["coins"])
+                tot.append(total)
                 bal += [B(T("panel_spot", total=money(total))),
                         sub(T("panel_spot_sub", free=money(free), frozen=money(frozen)))]
             if got.get("_fut") is not None:
                 eq = got["_fut"]
+                tot.append(eq)
                 ex_ = eq - self.fut_base
                 tail = TXT["fut_l_move"].format(two=iso(money(ex_ * self.fut_share))) if ex_ >= self.fut_min else \
                     TXT["fut_l_above" if ex_ >= 0 else "fut_l_below"].format(x=iso(money(abs(ex_))))
@@ -1657,7 +1660,10 @@ class Bot:
         except Exception as e:
             log(f"panel balances: {e}")
         if bal:
-            lines += ["", B(RLM + TXT["panel_bal"])] + bal
+            lines += ["", B(RLM + TXT["panel_bal"])]
+            if len(tot) == 2:                                    # spot + futures together first
+                lines.append(B(T("panel_sum", total=money(sum(tot)))))
+            lines += bal
         lines += ["", I(T("panel_time", time=cairo_dt().strftime("%H:%M:%S")))]
         text = B(RLM + TXT["panel_title"]) + "\n\n" + "\n".join(lines)
         L = lambda k: TXT[k]
