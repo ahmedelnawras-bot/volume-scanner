@@ -1374,6 +1374,8 @@ class Bot:
             if st.lv(lv)["btc"] in ("placed", "placing") and not self.cancel_level(lv):
                 return self.lvname(lv)
         st.d["armed"] = False
+        if st.d.get("re_px"):
+            self.pin_bought_prices()                     # a level bought on the new ladder keeps the price it was bought at
         st.d.pop("re_px", None)                          # next time the levels are placed at the plan's prices
         st.save()
         return ""
@@ -3840,12 +3842,41 @@ def selftest():
     bA.switch_to_b(43000)
     assert bA.px(52600) == round(43000 * 52600 / 53400, 1)
     assert abs(sA.lv(52600)["alloc"] / sA.lv(49200)["alloc"] - 0.5) < 0.01, "Plan B keeps 10/15/20/25/30"
+    # REVIEW 8 Dec: new ladder under the whole plan, a level fills there, then BTC rises past the cancel price
+    e8, s8, b8, out8 = fresh("s8.json", 2000.0)
+    b8.a_prices, b8.a_w = a_prices(), a_weights()
+    e8.px["BTC"] = 34000.0; b8.tick(34000); b8.tick(34000)
+    assert s8.lv(49200)["btc"] == "filled" and abs(s8.lv(49200)["px_at"] - 34000) < 200
+    p1 = b8.px(53400)
+    assert p1 == round(34000 * 40700 / 42160, 1), p1
+    e8.px["BTC"] = p1 - 50; b8.tick(p1 - 50); b8.tick(p1 - 50)
+    assert s8.lv(53400)["btc"] == "filled" and s8.lv(53400)["alts"] == "done"
+    e8.px["BTC"] = 52000.0; b8.tick(52000)                 # above 51,318: open limits cancelled
+    assert not s8.d["armed"] and "re_px" not in s8.d
+    assert b8.px(53400) == p1, "a level bought on the new ladder keeps its price after the cancel"
+    assert b8.px(52600) == 40700, b8.px(52600)
+    e8.px["BTC"] = 43000.0; b8.tick(43000)                 # back under 43,423: the plan's own prices again
+    assert s8.d["armed"] and e8.paper_limits[s8.lv(52600)["btc_id"]][1] == 40700
+    # Plan B paused, BTC falls under the whole Plan B ladder, then resume: nearest level now + new ladder below
+    e9, s9, b9, out9 = fresh("s9.json", 2600.0)
+    e9.px["BTC"] = 60000.0; b9.switch_to_b(60000)
+    b9.halt(); assert s9.d["paused"] and not s9.d["armed"]
+    e9.px["BTC"] = 50000.0; b9.tick(50000)
+    assert s9.lv(49200)["btc"] != "filled", "nothing bought while paused"
+    s9.d["paused"] = False; s9.save(); b9.tick(50000); b9.tick(50000)
+    assert s9.lv(49200)["btc"] == "filled" and abs(s9.lv(49200)["px_at"] - 50000) < 300
+    assert all(s9.lv(lv)["btc"] == "placed" and b9.px(lv) < 50000 for lv in (52600, 51000, 50150)), [b9.px(l) for l, _ in LEVELS]
+    # plan cap follows max_plan (7,000 on Railway)
+    eX, sX, bX, outX = fresh("sX.json", 10000.0)
+    bX.max_plan = 7000.0; bX.a_prices, bX.a_w = a_prices(), a_weights()
+    eX.px["BTC"] = 43000.0; bX.tick(43000)
+    assert abs(sX.d["plan"] - 7000) < 1 and abs(sX.lv(53400)["alloc"] - 1750) < 1, (sX.d["plan"], sX.lv(53400)["alloc"])
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,160-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,160-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000")
 
 
 if __name__ == "__main__":
