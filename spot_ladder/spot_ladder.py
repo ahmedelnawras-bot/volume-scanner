@@ -69,9 +69,10 @@ from datetime import datetime, timezone
 LEVELS = [(53400, 0.10), (52600, 0.15), (51000, 0.20), (50150, 0.25), (49200, 0.30)]
 # Plan A (Dec 2026): its own prices (LADDER_A_LEVELS) on supports below 42k, and its own weights
 # (LADDER_A_WEIGHTS, %) with more money on the first two levels. Plan B keeps the levels/weights above.
-# 42,100 start | 40,300 over 40k + the Dec-2023 low | 38,700 over the Jan-2024 low ~38.5k |
-# 36,900 Nov-2023 range | 35,200 over 35k + the 2021 volume point ~34.5k
-A_LEVELS_DEFAULT = "42100,40300,38700,36900,35200"
+# 42,100 start (Dec-2023/Feb-2024 range) | 40,700 over the 40.2-40.6k lows (11 & 18 Dec 2023, 19 Jan 2024) |
+# 38,700 over the 23 Jan 2024 low ~38.5k | 36,500 over the 22 Feb 2022 low 36.4k and the Nov-2023 range |
+# 35,200 over the 34.3-35.0k cluster (14 Nov 2023 low 34,970, 24 Feb 2022 low 34,320, 2021 volume point 34.5k)
+A_LEVELS_DEFAULT = "42100,40700,38700,36500,35200"
 A_WEIGHTS_DEFAULT = "25,20,15,15,25"
 
 
@@ -3752,7 +3753,7 @@ def selftest():
     print()
     print(bot.summary(48000))
     # Plan A on its own prices (42,100 .. 35,200) and weights (15/20/20/20/25); Plan B keeps the original ones
-    assert a_prices() == [42100, 40300, 38700, 36900, 35200] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
+    assert a_prices() == [42100, 40700, 38700, 36500, 35200] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
     assert a_prices("1,2,3,4,5") == a_prices() and a_weights("50,50") == a_weights(), "bad settings -> defaults"
     eA, sA, bA, outA = fresh("sA42.json", 2000.0)
     bA.a_prices, bA.a_w = a_prices(), a_weights()
@@ -3761,10 +3762,10 @@ def selftest():
     assert not sA.d["armed"], "Plan A must wait for ~43.4k"
     eA.px["BTC"] = 43000.0; bA.tick(43000)
     assert sA.d["armed"]
-    for (lv, w), want in zip(LEVELS, [42100, 40300, 38700, 36900, 35200]):
+    for (lv, w), want in zip(LEVELS, [42100, 40700, 38700, 36500, 35200]):
         assert eA.paper_limits[sA.lv(lv)["btc_id"]][1] == want, (lv, eA.paper_limits[sA.lv(lv)["btc_id"]])
     assert abs(sA.lv(53400)["alloc"] - 500) < 1 and abs(sA.lv(49200)["alloc"] - 500) < 1, [sA.lv(l)["alloc"] for l, _ in LEVELS]
-    assert bA.lvname(52600).startswith("2 (") and "40,300" in bA.lvname(52600)
+    assert bA.lvname(52600).startswith("2 (") and "40,700" in bA.lvname(52600)
     bA.switch_to_b(43000)
     assert bA.px(52600) == round(43000 * 52600 / 53400, 1)
     assert abs(sA.lv(52600)["alloc"] / sA.lv(49200)["alloc"] - 0.5) < 0.01, "Plan B keeps 10/15/20/25/30"
