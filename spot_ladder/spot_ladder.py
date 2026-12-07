@@ -13,10 +13,10 @@ Plan (agreed 2026-11-24)
              are open, the unfilled limits are re-placed bigger at the SAME prices; all available cash is split over
              the levels not bought yet by their weights.
   BTC levels 53.4k 10% / 52.6k 15% / 51k 20% / 50.15k 25% / 49.2k 30% of the plan
-  split per level: BTC 30, ETH 20, ADA 20, LINK 10, NEAR 10, PEPE 10 (%)
+  split per level: BTC 30, ETH 20, SOL 20, LINK 10, NEAR 10, PEPE 10 (%)
   BTC part : when BTC <= 55,000 the bot places resting LIMIT buys at the 5 levels (a quick wick still fills).
              If BTC goes back >= 65,000, unfilled limits are cancelled (USDT freed) and re-placed at 55k again.
-  Alt part : when a level's BTC limit fills, the bot buys that level's ETH/ADA/LINK/NEAR/PEPE at once
+  Alt part : when a level's BTC limit fills, the bot buys that level's ETH/SOL/LINK/NEAR/PEPE at once
              (limit IOC, at most 0.5% above the ask).
   Condition: an alt is NOT bought if it rose more than 10% in the last 24h or is not trading on OKX.
   Backup   : the money of a skipped alt goes 60% BTC / 40% ETH right away; if ETH itself fails the condition,
@@ -99,7 +99,7 @@ def a_weights(txt=None):
             return [x / 100 for x in w]
     return None
 BTC_W = 0.30
-ALTS = [("ETH", 0.20), ("ADA", 0.20), ("LINK", 0.10), ("NEAR", 0.10), ("PEPE", 0.10)]
+ALTS = [("ETH", 0.20), ("SOL", 0.20), ("LINK", 0.10), ("NEAR", 0.10), ("PEPE", 0.10)]   # Dec 2026: SOL replaces ADA
 BACKUP = [("BTC", 0.60), ("ETH", 0.40)]
 BASE = "https://www.okx.com"
 # Telegram buttons under the chat box (a button press arrives as its text)
@@ -1290,7 +1290,7 @@ class Bot:
         return RLM + "".join(marks)
 
     def level_parts(self, lv):
-        """'BTC 67$ · ETH 44$ · ... · ADA مستبعدة' - what one level really bought (backup included)."""
+        """'BTC 67$ · ETH 44$ · ... · SOL مستبعدة' - what one level really bought (backup included)."""
         s = self.st.lv(lv)
         if not s["btc"].startswith("filled"):
             return ""
@@ -3272,7 +3272,7 @@ def selftest():
     class Fake(OKX):
         def __init__(self):
             super().__init__(False)
-            self.px = {"BTC": 62000.0, "ETH": 2000, "ADA": 0.4, "LINK": 12, "NEAR": 2.5, "PEPE": 0.000008}
+            self.px = {"BTC": 62000.0, "ETH": 2000, "SOL": 60.0, "LINK": 12, "NEAR": 2.5, "PEPE": 0.000008}
             self.chg = {}
             self.dead = set()
             self.iocs = []
@@ -3315,16 +3315,16 @@ def selftest():
 
     go(62000); assert not st.d["armed"]
     go(55000); assert st.d["armed"] and all(st.lv(lv)["btc"] == "placed" for lv, _ in LEVELS)
-    ex.chg["ADA"] = 0.15                         # ADA pumping -> backup
+    ex.chg["SOL"] = 0.15                         # SOL pumping -> backup
     go(52900)                                    # wick through 53k
     assert st.lv(53400)["btc"] == "filled" and st.lv(53400)["alts"] == "done"
     assert st.lv(52600)["btc"] == "placed"
-    assert "ADA" not in st.d["fills"], "ADA must be skipped"
+    assert "SOL" not in st.d["fills"], "SOL must be skipped"
     eth_after_53 = st.d["fills"]["ETH"]["cost"]
     assert abs(eth_after_53 - (259 * 0.20 + 259 * 0.20 * 0.40)) < 1.5, eth_after_53
     go(66000)                                    # bounce above 65k -> cancel
     assert not st.d["armed"] and st.lv(52600)["btc"] == "waiting"
-    ex.chg["ADA"] = 0.0
+    ex.chg["SOL"] = 0.0
     ex.chg["ETH"] = 0.12; ex.dead.add("NEAR")    # ETH pumping + NEAR halted -> all backup to BTC
     go(54000); assert st.d["armed"]
     go(51900)
@@ -3342,13 +3342,13 @@ def selftest():
     bot.alt_step(53400, 0.10)
     assert st.lv(53400)["alts"] == "done" and len(ex.iocs) == n_ioc and abs(st.d["spent"] - spent0) < 0.01
     assert not st.d["paused"]
-    # crash right while buying ADA (order sent, not recorded): resume re-reads the SAME order id
+    # crash right while buying SOL (order sent, not recorded): resume re-reads the SAME order id
     sR = State(os.path.join(d, "sR.json")); eR = Fake(); bR = Bot(eR, sR, tg)
     lvR = sR.lv(52600); lvR.update(btc="filled", btc_qty=0.0015, btc_cost=78.0, alts="in progress", alloc=260.0,
-                                   alt_done={"ETH": 52.0}, alt_cur="ADA")
+                                   alt_done={"ETH": 52.0}, alt_cur="SOL")
     bR.alt_step(52600, 0.15)
-    ids = [i for i in eR.iocs if "ADA" in i]
-    assert ids and ids[0] == "A0L2ADA0", ids       # same client id as the lost order -> OKX dedups it
+    ids = [i for i in eR.iocs if "SOL" in i]
+    assert ids and ids[0] == "A0L2SOL0", ids       # same client id as the lost order -> OKX dedups it
     assert "ETH" not in sR.d["fills"], "ETH already bought before the crash must not be bought again"
     assert lvR["alts"] == "done" and "alt_cur" not in lvR
     st.d["paused"] = True
@@ -3388,10 +3388,10 @@ def selftest():
     assert st3.lv(53400)["btc"] == "filled" and st3.lv(53400)["alts"] == "waiting"
     assert any("لا يكفي لشراء العملات البديلة" in t for t in sent)
     go3(54500); ex3.bal = 5000.0; go3(54500)       # bounced above 53k+2%, money added -> no alt buy
-    assert st3.lv(53400)["alts"] == "waiting" and "ADA" not in st3.d["fills"], "alts bought at higher price!"
+    assert st3.lv(53400)["alts"] == "waiting" and "SOL" not in st3.d["fills"], "alts bought at higher price!"
     assert any("ينتظر البوت عودة" in t for t in sent)
     go3(53800)                                     # back within +2% -> alts bought
-    assert st3.lv(53400)["alts"] == "done" and "ADA" in st3.d["fills"]
+    assert st3.lv(53400)["alts"] == "done" and "SOL" in st3.d["fills"]
     # ---- plan size follows the balance (min 500, max 4000)
     def fresh(name, bal):
         e = Fake(); e.bal = bal
@@ -3441,7 +3441,7 @@ def selftest():
     assert bb.is_b() and sb.d["b_start"] == 59000 and not sb.d["paused"]
     l1 = sb.lv(53400)
     assert l1["btc"] == "filled" and abs(l1["btc_cost"] - 260 * 0.30) < 1.5, l1   # instant BTC buy, its share only
-    assert l1["alts"] == "done" and abs(sb.d["fills"]["ADA"]["cost"] - 52) < 1.5    # alts right after
+    assert l1["alts"] == "done" and abs(sb.d["fills"]["SOL"]["cost"] - 52) < 1.5    # alts right after
     px2 = round(59000 * 52600 / 53400, 1)
     assert bb.px(52600) == px2 and sb.lv(52600)["btc"] == "placed" and sb.d["armed"]
     assert eb.paper_limits[sb.lv(52600)["btc_id"]][1] == px2, "Plan B limit at the scaled price"
@@ -3483,13 +3483,13 @@ def selftest():
     ec, sc, bc, outc = fresh("sc.json", 2600.0)
     ec.px["BTC"] = 54000; bc.tick(54000)
     ec.px["BTC"] = 53300; bc.tick(53300)                   # Plan A level 53,400 + its alts
-    ada_before = sc.d["fills"]["ADA"]["cost"]
+    ada_before = sc.d["fills"]["SOL"]["cost"]
     old_ids = [sc.lv(lv)["btc_id"] for lv in (52600, 51000)]
     ec.px["BTC"] = 58000; bc.switch_to_b(58000)
     assert all(ec.paper_limits[i][3] == "canceled" for i in old_ids), "Plan A orders cancelled first"
     assert sc.d["b_base"] == 53400 and bc.px(53400) == 58000 and bc.px(51000) == round(58000 * 51000 / 53400, 1)
     assert sc.lv(53400)["btc"] == "filled" and sc.d["rounds"][-1]["plan"] == "A"
-    assert abs(sc.d["fills"]["ADA"]["cost"] - ada_before - sc.lv(53400)["alloc"] * 0.20) < 1.5, "new level 1 alts once"
+    assert abs(sc.d["fills"]["SOL"]["cost"] - ada_before - sc.lv(53400)["alloc"] * 0.20) < 1.5, "new level 1 alts once"
     # Plan A level bought, its alts still waiting (BTC ran >2% above): Plan B buys them first, then starts
     eP, sP, bP, outP = fresh("sP.json", 2600.0)
     eP.px["BTC"] = 54000; bP.tick(54000)
@@ -3499,7 +3499,7 @@ def selftest():
     bP.alt_step(53400, 0.10, 58000)
     assert sP.lv(53400)["alts"] == "waiting", "58,000 is above 53,400 + 2%: alts wait"
     bP.switch_to_b(58000)
-    assert bP.is_b() and sP.d["rounds"][-1]["plan"] == "A" and "ADA" in sP.d["fills"], "pending alts bought, then Plan B"
+    assert bP.is_b() and sP.d["rounds"][-1]["plan"] == "A" and "SOL" in sP.d["fills"], "pending alts bought, then Plan B"
     assert any("المعلّقة" in t for t in outP)
     # same, but no USDT for those alts: BTC only for that level, Plan B still starts
     eQ, sQ, bQ, outQ = fresh("sQ.json", 2600.0)
@@ -3525,7 +3525,7 @@ def selftest():
     o = {"accFillSz": "0.001", "avgPx": "60000", "fee": "-0.000001", "feeCcy": "BTC"}
     qn, pn = OKX.net_fill("BTC-USDT", o, "buy")
     assert abs(qn - 0.000999) < 1e-12 and abs(qn * pn - 60.0) < 1e-9, (qn, pn)      # coin net, USDT cost exact
-    qs, ps = OKX.net_fill("ADA-USDT", {"accFillSz": "100", "avgPx": "0.5", "fee": "-0.05", "feeCcy": "USDT"}, "sell")
+    qs, ps = OKX.net_fill("SOL-USDT", {"accFillSz": "100", "avgPx": "0.5", "fee": "-0.05", "feeCcy": "USDT"}, "sell")
     assert qs == 100 and abs(qs * ps - 49.95) < 1e-9
     class Lost(OKX):                                   # the POST answer is lost but OKX has the order
         def __init__(self):
@@ -3577,7 +3577,7 @@ def selftest():
     assert sc.d["paused"] and not sc.d["armed"] and not any(sc.lv(lv)["btc"] == "placed" for lv, _ in LEVELS)
     assert sc.d["fills"] == fills_before and any("تم إيقاف الخطة" in t for t in outc)
     # ---- sell everything, archive, Plan A again paused
-    assert bc.sell_preview() and "ADA" in bc.sell_preview()
+    assert bc.sell_preview() and "SOL" in bc.sell_preview()
     spent_c = sc.d["spent"]
     bc.sell_all()
     assert sc.d["spent"] == 0 and sc.d["fills"] == {} and sc.d["paused"] and not bc.is_b() and sc.d["levels"] == {}
@@ -3840,7 +3840,7 @@ def selftest():
     bA.switch_to_b(43000)
     assert bA.px(52600) == round(43000 * 52600 / 53400, 1)
     assert abs(sA.lv(52600)["alloc"] / sA.lv(49200)["alloc"] - 0.5) < 0.01, "Plan B keeps 10/15/20/25/30"
-    print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, ADA pump -> 60/40 BTC/ETH backup, "
+    print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
