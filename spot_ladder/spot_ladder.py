@@ -8,8 +8,8 @@
                                      # today's BTC price, so you see the whole flow on Telegram in hours
 
 Plan (agreed 2026-11-24)
-  plan size = spent + USDT in the sub-account, min 500 / max 4,000 (agreed 2026-11-25): under 500 no orders
-             (alert); above 4,000 the rest stays USDT. Set when the limits go in; if more USDT arrives while limits
+  plan size = spent + USDT in the sub-account, min 500 / max 7,000 (agreed 2026-11-25, max raised 2026-12-08): under 500 no orders
+             (alert); above 7,000 the rest stays USDT. Set when the limits go in; if more USDT arrives while limits
              are open, the unfilled limits are re-placed bigger at the SAME prices; all available cash is split over
              the levels not bought yet by their weights.
   BTC levels 53.4k 10% / 52.6k 15% / 51k 20% / 50.15k 25% / 49.2k 30% of the plan
@@ -51,7 +51,7 @@ Settings (environment variables, or KEY=VALUE lines in extra.env / .env next to 
   LADDER_TELEGRAM_BOT_TOKEN / LADDER_TELEGRAM_CHAT_ID its own Telegram bot (falls back to TELEGRAM_BOT_TOKEN /
                                TELEGRAM_CHAT_ID); reports, buttons, summaries at 08:00 and 20:00 Cairo
   REDIS_URL (or LADDER_REDIS_URL)  on Railway: keep the state in Redis so restarts/redeploys lose nothing
-  LADDER_BASE_BUDGET=2600 (shown on every message)  LADDER_MIN_BUDGET=500  LADDER_MAX_BUDGET=4000  LADDER_PAPER_BALANCE=2590 (paper only)  LADDER_ARM=55000  LADDER_DISARM=65000  LADDER_MAX_PUMP=0.10  LADDER_MAX_SLIPPAGE=0.005
+  LADDER_BASE_BUDGET=2600 (shown on every message)  LADDER_MIN_BUDGET=500  LADDER_MAX_BUDGET=7000  LADDER_PAPER_BALANCE=2590 (paper only)  LADDER_ARM=55000  LADDER_DISARM=65000  LADDER_MAX_PUMP=0.10  LADDER_MAX_SLIPPAGE=0.005
   LADDER_STATE                 default ladder_state.json (live) / ladder_state_paper.json (paper)
 
 Safety
@@ -2954,7 +2954,7 @@ def main():
                 time.sleep(3600)
     bot = Bot(ex, st, tg, g("LADDER_PAPER_BALANCE", g("LADDER_BUDGET", 2590)), arm, disarm,
               g("LADDER_MAX_PUMP", 0.10), g("LADDER_MAX_SLIPPAGE", 0.005),
-              min_plan=g("LADDER_MIN_BUDGET", 500), max_plan=g("LADDER_MAX_BUDGET", 4000),
+              min_plan=g("LADDER_MIN_BUDGET", 500), max_plan=g("LADDER_MAX_BUDGET", 7000),
               a_prices=None if test else a_prices(), a_w=None if test else a_weights())
     bot.base_budget = g("LADDER_BASE_BUDGET", 2600)
     tg.plan_fn = bot.plan_line                        # 2nd line of every message: base budget vs plan now
