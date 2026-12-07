@@ -69,10 +69,10 @@ from datetime import datetime, timezone
 LEVELS = [(53400, 0.10), (52600, 0.15), (51000, 0.20), (50150, 0.25), (49200, 0.30)]
 # Plan A (Dec 2026): its own prices (LADDER_A_LEVELS) on supports below 42k, and its own weights
 # (LADDER_A_WEIGHTS, %) with more money on the first two levels. Plan B keeps the levels/weights above.
-# 42,100 start (Dec-2023/Feb-2024 range) | 40,700 over the 40.2-40.6k lows (11 & 18 Dec 2023, 19 Jan 2024) |
+# 42,160 start (over the 42k round number, Dec-2023/Feb-2024 range) | 40,700 over the 40.2-40.6k lows (11 & 18 Dec 2023, 19 Jan 2024) |
 # 38,700 over the 23 Jan 2024 low ~38.5k | 36,500 over the 22 Feb 2022 low 36.4k and the Nov-2023 range |
 # 35,200 over the 34.3-35.0k cluster (14 Nov 2023 low 34,970, 24 Feb 2022 low 34,320, 2021 volume point 34.5k)
-A_LEVELS_DEFAULT = "42100,40700,38700,36500,35200"
+A_LEVELS_DEFAULT = "42160,40700,38700,36500,35200"
 A_WEIGHTS_DEFAULT = "25,20,15,15,25"
 
 
@@ -3824,16 +3824,16 @@ def selftest():
     print()
     print(bot.summary(48000))
     # Plan A on its own prices (42,100 .. 35,200) and weights (15/20/20/20/25); Plan B keeps the original ones
-    assert a_prices() == [42100, 40700, 38700, 36500, 35200] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
+    assert a_prices() == [42160, 40700, 38700, 36500, 35200] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
     assert a_prices("1,2,3,4,5") == a_prices() and a_weights("50,50") == a_weights(), "bad settings -> defaults"
     eA, sA, bA, outA = fresh("sA42.json", 2000.0)
     bA.a_prices, bA.a_w = a_prices(), a_weights()
-    assert abs(bA.arm_px() - 42100 * 55000 / 53400) < 0.1 and abs(bA.disarm_px() - 42100 * 65000 / 53400) < 0.1
+    assert abs(bA.arm_px() - 42160 * 55000 / 53400) < 0.1 and abs(bA.disarm_px() - 42160 * 65000 / 53400) < 0.1
     eA.px["BTC"] = 50000.0; bA.tick(50000)
     assert not sA.d["armed"], "Plan A must wait for ~43.4k"
     eA.px["BTC"] = 43000.0; bA.tick(43000)
     assert sA.d["armed"]
-    for (lv, w), want in zip(LEVELS, [42100, 40700, 38700, 36500, 35200]):
+    for (lv, w), want in zip(LEVELS, [42160, 40700, 38700, 36500, 35200]):
         assert eA.paper_limits[sA.lv(lv)["btc_id"]][1] == want, (lv, eA.paper_limits[sA.lv(lv)["btc_id"]])
     assert abs(sA.lv(53400)["alloc"] - 500) < 1 and abs(sA.lv(49200)["alloc"] - 500) < 1, [sA.lv(l)["alloc"] for l, _ in LEVELS]
     assert bA.lvname(52600).startswith("2 (") and "40,700" in bA.lvname(52600)
@@ -3845,7 +3845,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,100-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,160-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below")
 
 
 if __name__ == "__main__":
