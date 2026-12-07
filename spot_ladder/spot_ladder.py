@@ -428,11 +428,13 @@ TXT = {
     "backup_all_btc": "ℹ️ لم يستوفِ ETH شرط الشراء أيضًا، فخصّص البوت المبلغ البديل بالكامل لشراء BTC.",
     "nofund_head": "🚨 رصيد USDT لا يكفي لوضع أوامر شراء BTC",
     "nofund_body": "وصل BTC إلى {price}، وهو أقل من سعر التفعيل {arm}. وضع أوامر الشراء يحتاج إلى {amount} USDT، والرصيد أقل من ذلك.",
-    "nofund_next": "لم يضع البوت أي أمر. حوّل USDT إلى الحساب الفرعي ليضع البوت أوامر الشراء عند أسعار المستويات المحددة فقط.",
+    "nofund_next": "لم يضع البوت أي أمر. حوّل USDT إلى الحساب الفرعي ليضع البوت أوامر الشراء عند أسعار المستويات، ويشتري فورًا أي مستوى نزل السعر تحته.",
+    "catch_up": "⚡ السعر كان تحت مستوى أو أكثر قبل توفّر الرصيد، فاشترى البوت المستوى {levels} فورًا بسعر السوق.",
+    "catch_deep": "⚡ السعر تحت آخر مستوى في السلم: اشترى البوت المستوى {levels} فورًا بسعر السوق، ووزّع باقي المستويات تحت السعر الحالي بنفس المسافات والنسب: {prices}.",
     "missed_head": "🚨 وصل BTC إلى مستوى {level} دون تنفيذ الشراء",
     "missed_body": "وصل السعر إلى هذا المستوى قبل توفّر رصيد USDT الكافي، فلم يكن هناك أمر شراء مفتوح.",
-    "missed_next": "بعد إضافة الرصيد، ينتظر البوت عودة BTC إلى المستوى {level} للشراء. لن يشتري بسعر أعلى.",
-    "funded": "✔️ رصيد USDT كافٍ الآن. يضع البوت أوامر شراء BTC عند أسعار المستويات المحددة فقط.",
+    "missed_next": "بعد إضافة الرصيد، يشتري البوت هذا المستوى فورًا بسعر السوق (وهو أقل من سعر المستوى). إن كان السعر تحت آخر مستوى، يشتري أقرب مستوى فقط ويوزّع الباقي تحت السعر.",
+    "funded": "✔️ رصيد USDT كافٍ الآن. يضع البوت أوامر شراء BTC عند أسعار المستويات، ويشتري فورًا أي مستوى نزل السعر تحته.",
     "altfund_head": "🚨 رصيد USDT لا يكفي لشراء العملات البديلة",
     "altfund_body": "تم شراء BTC عند مستوى {level}. شراء العملات البديلة يحتاج إلى {amount} USDT، والرصيد المتاح أقل من ذلك.",
     "altfund_next": "حوّل USDT إلى الحساب الفرعي الآن. يمكن للبوت شراء العملات البديلة ما دام سعر BTC عند {ceiling} أو أقل.",
@@ -457,7 +459,7 @@ TXT = {
     "near_short": "⚠️ رصيد USDT أقل من الحد الأدنى للخطة: {have} من أصل {need}. حوّل {gap} USDT على الأقل قبل وصول السعر.",
     "min_head": "🚨 رصيد USDT أقل من الحد الأدنى للخطة",
     "min_body": "وصل BTC إلى {price}، وهو أقل من سعر التفعيل {arm}. الرصيد المتاح للخطة {have} USDT، والحد الأدنى {min} USDT.",
-    "min_next": "لم يضع البوت أي أمر. حوّل {gap} USDT على الأقل إلى الحساب الفرعي، وسيضع البوت الأوامر عند أسعار المستويات المحددة فقط.",
+    "min_next": "لم يضع البوت أي أمر. حوّل {gap} USDT على الأقل إلى الحساب الفرعي، وسيضع البوت الأوامر عند أسعار المستويات، ويشتري فورًا أي مستوى نزل السعر تحته.",
     "resized_head": "🔄 وجد البوت USDT متاحًا أكثر من المحسوب، فكبّر أوامر الشراء المفتوحة",
     "resized_body": "حجم الخطة الآن {amount}. الأسعار كما هي، والذي تغيّر هو الكميات فقط.",
     "near_paper": "الوضع التجريبي: لا يوجد رصيد حقيقي للتحقق منه.",
@@ -1254,6 +1256,11 @@ class Bot:
         at = self.st.lv(lv).get("px_at")
         if at and self.st.lv(lv)["btc"].startswith("filled"):
             return at
+        o = self.st.d.get("re_px", {}).get(str(lv))
+        return o if o else self.base_px(lv)
+
+    def base_px(self, lv):
+        """Level price as the active plan defines it (no catch-up / re-ladder override)."""
         if self.is_b():
             return self.st.d.get("b_px", {}).get(str(lv), lv)
         return self.a_px(lv)
@@ -1367,6 +1374,7 @@ class Bot:
             if st.lv(lv)["btc"] in ("placed", "placing") and not self.cancel_level(lv):
                 return self.lvname(lv)
         st.d["armed"] = False
+        st.d.pop("re_px", None)                          # next time the levels are placed at the plan's prices
         st.save()
         return ""
 
@@ -1396,6 +1404,7 @@ class Bot:
                 "plan": st.d.get("plan_name", "A"), "start": st.d.get("b_start"),
                 "time": cairo_dt().strftime("%Y-%m-%d %H:%M"), "levels": bought})
         st.d["levels"] = {}
+        st.d.pop("re_px", None)
         st.d["armed"] = False
         st.d["round_base"] = st.d["spent"]
         st.d["rid"] = next_id(st.d.get("rid"))           # new client ids: never reuse an old order's id
@@ -1517,13 +1526,15 @@ class Bot:
             return
         s["btc"] = "buying"
         st.save()
-        q, c = self.buy_now("BTC", usd, f"P{st.d.get('switch_n', 1)}L{lv}", resume)
+        q, c = self.buy_now("BTC", usd, s.get("ib_tag") or f"P{st.d.get('switch_n', 1)}L{lv}", resume)
         if q <= 0:
             s["btc"] = "filled (partial)" if s["prev_qty"] else "waiting"
             st.save()
             self.tg.send(T("b_instant_none", price=money(self.px(lv))))
             return
         st.add_fill("BTC", q, c, self.num(lv), "instant")
+        if s.get("ib_pin"):                          # catch-up buy: the level is shown at the price really paid
+            s["px_at"] = round(c / q, 1)
         s["btc_qty"], s["btc_cost"] = s["prev_qty"] + q, s["prev_cost"] + c
         s["btc"] = "filled" if c >= usd * 0.97 else "filled (partial)"
         st.save()
@@ -2283,6 +2294,47 @@ class Bot:
             return
         self.watch(btc)
 
+    def catch_up(self, btc, open_lv, alloc, lot, mn):
+        """Levels the price is already under when the orders are placed (money came late, or a resume).
+        A buy limit far above the market is refused by OKX, so:
+        - price still above the last level: every level above the price is bought now at market;
+        - price under the last level too: only the nearest level is bought now, and the other levels
+          go on a new ladder under the current price (same gaps, same weights).
+        Returns a line for the 'orders placed' message ('' = nothing to catch up)."""
+        st = self.st
+        waiting = [lv for lv, _ in open_lv if st.lv(lv)["btc"] == "waiting"]
+        passed = [lv for lv in waiting if btc < self.px(lv)]
+        if not passed:
+            return ""
+        re_px = st.d.setdefault("re_px", {})
+        if len(passed) == len(waiting):              # under the whole ladder
+            now, below = [waiting[-1]], waiting[:-1]
+            top = self.base_px(LEVELS[0][0])
+            shape = [self.base_px(lv) / top for lv, _ in LEVELS]
+            for k, lv in enumerate(below, start=1):
+                re_px[str(lv)] = round(btc * shape[k], 1)
+        else:
+            now, below = passed, []
+        for lv in now:
+            re_px[str(lv)] = round(btc, 1)               # shown / re-placed at today's price, never above it
+        st.save()
+        bought = []
+        for lv in now:
+            s = st.lv(lv)
+            s["alloc"] = alloc[lv]
+            if floor_to(alloc[lv] * BTC_W / btc, lot) < mn:
+                s["btc"] = "skipped (size)"
+                continue
+            s["ib_tag"], s["ib_pin"] = f"C{st.d['arm_round']}L{lv}", True
+            st.save()
+            self.instant_buy(lv)
+            if s["btc"].startswith("filled"):
+                bought.append(str(self.num(lv)))
+        if below:
+            return T("catch_deep", levels=" و".join(bought) or "-",
+                     prices=" · ".join(money(self.px(lv)) for lv in below))
+        return T("catch_up", levels=" و".join(bought) or "-")
+
     def place_open(self, btc, forced=False):
         """Place resting BTC limits for every level not bought yet (Plan A: at 55k; Plan B: right away)."""
         st, ex = self.st, self.ex
@@ -2319,6 +2371,7 @@ class Bot:
             st.d["arm_round"] = next_id(st.d.get("arm_round"))
             lot, mn, tick, _ = ex.inst("BTC-USDT")
             placed = []
+            caught = self.catch_up(btc, open_lv, alloc, lot, mn)
             for lv, pct in open_lv:
                 s = st.lv(lv)
                 if s["btc"] != "waiting":
@@ -2342,7 +2395,7 @@ class Bot:
             msg = [T("placed_head") + ("" if ex.live else " (وضع تجريبي، دون أوامر حقيقية)")]
             reason = T("placed_plan", amount=money(plan)) if forced else \
                 T("placed_reason", price=money(btc), arm=money(self.arm_px())) + "\n" + T("placed_plan", amount=money(plan))
-            msg += [reason] + placed
+            msg += [reason] + ([caught] if caught else []) + placed
             msg += [T("placed_cancel", disarm=money(self.disarm_px()))]
             if placed:
                 self.tg.send(card(msg[0], [msg[1]] + [item(x) for x in msg[2:-1]] + [I(msg[-1])]))
@@ -3532,8 +3585,26 @@ def selftest():
     assert any("إجمالي المستلم" in t for t in outc) and bc.sell_preview() is None
     print(bb.summary(58000))
     e6, s6, b6, out6 = fresh("s6.json", 500.0)
-    e6.px["BTC"] = 48000; b6.tick(48000); b6.tick(48000)
+    e6.px["BTC"] = 48000; b6.tick(48000); b6.tick(48000)    # money arrives under the WHOLE ladder
+    assert s6.lv(49200)["btc"] == "filled" and s6.lv(49200)["alts"] == "done" and 145 < s6.d["spent"] <= 150.5, s6.d["spent"]
+    assert abs(s6.lv(49200)["px_at"] - 48000) < 300, "nearest level bought now at market"
+    for lv, want in zip([53400, 52600, 51000, 50150], [52600, 51000, 50150, 49200]):
+        assert s6.lv(lv)["btc"] == "placed" and b6.px(lv) == round(48000 * want / 53400, 1), (lv, b6.px(lv))
+        assert e6.paper_limits[s6.lv(lv)["btc_id"]][1] == b6.px(lv)
+    assert any("تحت آخر مستوى" in t for t in out6)
+    e6.px["BTC"] = 44000; b6.tick(44000); b6.tick(44000)    # the new ladder fills
     assert all(s6.lv(lv)["alts"] == "done" for lv, _ in LEVELS) and 490 < s6.d["spent"] <= 500.5, s6.d["spent"]
+    # money arrives with the price under levels 1-2 only (Plan A 42,100 ladder): both bought now, 3-5 as limits
+    e7, s7, b7, out7 = fresh("s7.json", 0.0)
+    b7.a_prices, b7.a_w = a_prices(), a_weights()
+    e7.px["BTC"] = 39500.0; b7.tick(39500)
+    assert not s7.d["armed"] and any("دون تنفيذ الشراء" in t for t in out7), "no money: alert only"
+    e7.bal = 2000.0; b7.tick(39500); b7.tick(39500)
+    assert s7.d["armed"] and s7.lv(53400)["btc"] == "filled" and s7.lv(52600)["btc"] == "filled"
+    assert b7.px(53400) < 40000 and b7.px(52600) < 40000, "bought at market, not at 42,100 / 40,700"
+    assert [e7.paper_limits[s7.lv(lv)["btc_id"]][1] for lv in (51000, 50150, 49200)] == [38700, 36500, 35200]
+    assert 890 < s7.d["spent"] <= 900.5 and any("فورًا بسعر السوق" in t for t in out7), s7.d["spent"]
+    b7.cancel_open(); assert "re_px" not in s7.d
     # ---- client ids are unique per round (old bug: a new round re-read the OLD order with the same id)
     eU, sU, bU, outU = fresh("sU.json", 2600.0)
     bU.switch_to_b(59000)
@@ -3774,7 +3845,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,100-35,200 with 25/20/15/15/25 (Plan B unchanged)")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,100-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below")
 
 
 if __name__ == "__main__":
