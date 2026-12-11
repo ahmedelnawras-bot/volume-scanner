@@ -427,6 +427,7 @@ TXT = {
     "updated": "🕒 آخر تحديث {time}",
     "watch_line": "👀 {coin} {price} · أقرب مستوى {level} ({dist})",
     "watch_line_low": "👀 {coin} {price} · تحت كل المستويات",
+    "watch_line_na": "👀 {coin} · السعر غير متاح الآن",
     "watch_near": "👀 {coin} قرّب من مستوى {level}: السعر الآن {price} ({dist}). للمتابعة فقط، البوت لا يشتري.",
     "watch_hit": "🎯 {coin} وصل مستوى {level}: السعر الآن {price}.{next} للمتابعة فقط، البوت لا يشتري.",
     "watch_next": " المستوى التالي {level}.",
@@ -1920,6 +1921,7 @@ class Bot:
                 lines.append(B(T("panel_sum", total=money(sum(tot)))))
             lines += bal
         lines += ["", I(T("panel_time", time=cairo_dt().strftime("%H:%M:%S")))]
+        lines += self.watch_lines(getattr(self, "watch_cfg", []))   # watch-only coins: always the last line
         text = B(RLM + TXT["panel_title"]) + "\n\n" + "\n".join(lines)
         L = lambda k: TXT[k]
         buttons = [[(L("pb_refresh"), "p_refresh"), (L("pb_full"), "p_full")],
@@ -2265,10 +2267,10 @@ class Bot:
         if not live:
             out.append(I(T("mode_paper")))
         out += [I(x) for x in foot]
-        out += self.watch_lines(getattr(self, "watch_cfg", []))     # watch-only coins (bought by hand)
         if got.get("_fut") is not None:                  # futures balance right above the time line
             out.append(self.fut_line(got["_fut"]))
         out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
+        out += self.watch_lines(getattr(self, "watch_cfg", []))     # watch-only coins: always the last line
         return "\n".join(x for x in out if x is not None)
 
     def btc_line(self, btc):
@@ -2352,10 +2354,12 @@ class Bot:
             st.save()
 
     def watch_lines(self, watch):
+        """One line per watched coin for the bottom of the panel / summary - always shown (fresh price)."""
         out = []
         for coin, levels in watch:
-            px = (self.st.d.get("watch", {}).get(coin) or {}).get("px")
-            if not px:
+            px = self.watch_px(coin)
+            if px is None:
+                out.append(T("watch_line_na", coin=iso(coin)))
                 continue
             below = [lv for lv in levels if lv < px]
             out.append(T("watch_line", coin=iso(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
@@ -3972,6 +3976,9 @@ def selftest():
     assert len(outW) == n0 + 3 and "وصل" in outW[-1], "alerts again after +5%"
     assert len(eW.iocs) == iocs0 and not eW.paper_limits.get("XANT"), "watch never buys"
     assert any("XANT" in l and "97.20" in l for l in bW.watch_lines(bW.watch_cfg))
+    assert bW.summary(110.0).rstrip().splitlines()[-1].count("XANT") == 1, "xANT is the summary's last line"
+    assert "XANT" in bW.panel()[0].rstrip().splitlines()[-1], "xANT is the panel's last line"
+    assert "غير متاح" in bW.watch_lines([("NOPE", [1.0])])[0], "shown even without a price"
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
