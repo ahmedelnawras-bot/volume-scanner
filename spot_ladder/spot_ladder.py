@@ -73,6 +73,28 @@ LEVELS = [(53400, 0.10), (52600, 0.15), (51000, 0.20), (50150, 0.25), (49200, 0.
 # 38,700 over the 23 Jan 2024 low ~38.5k | 36,500 over the 22 Feb 2022 low 36.4k and the Nov-2023 range |
 # 35,200 over the 34.3-35.0k cluster (14 Nov 2023 low 34,970, 24 Feb 2022 low 34,320, 2021 volume point 34.5k)
 A_LEVELS_DEFAULT = "42160,40700,38700,36500,35200"
+# Watch only (Dec 2026, Nour buys these by hand): alerts when the price comes near / reaches a level. No orders.
+# LADDER_WATCH = "COIN:level,level,...;COIN2:..."  xANT = OKX tokenized Anthropic stock (Nasdaq: ANT):
+# 110.6 recent low (9 Dec) | 97.2 first-day close | 89 close of 20 Nov | 83 IPO price | 74 post-IPO low 73.85
+WATCH_DEFAULT = "XANT:110.6,97.2,89,83,74"
+
+
+def watch_list(txt=None):
+    """[(coin, [levels high->low])] from LADDER_WATCH; empty string = no watch; malformed parts are skipped."""
+    raw = os.environ.get("LADDER_WATCH", WATCH_DEFAULT) if txt is None else txt
+    out = []
+    for part in raw.split(";"):
+        if ":" not in part:
+            continue
+        coin, lv = part.split(":", 1)
+        try:
+            levels = sorted({float(x) for x in lv.split(",") if x.strip()}, reverse=True)
+        except ValueError:
+            continue
+        if coin.strip() and levels:
+            out.append((coin.strip().upper(), levels))
+    return out
+
 A_WEIGHTS_DEFAULT = "25,20,15,15,25"
 
 
@@ -403,6 +425,11 @@ TXT = {
              "60% لشراء BTC و40% لشراء ETH. لا يبيع البوت إلا إذا اخترت «🛑 بيع الكل وإيقاف الخطة» من القائمة.",
     "paused": "⏸ الشراء متوقف مؤقتًا. للمتابعة، اختر «▶️ تشغيل الشراء» من القائمة.",
     "updated": "🕒 آخر تحديث {time}",
+    "watch_line": "👀 {coin} {price} · أقرب مستوى {level} ({dist})",
+    "watch_line_low": "👀 {coin} {price} · تحت كل المستويات",
+    "watch_near": "👀 {coin} قرّب من مستوى {level}: السعر الآن {price} ({dist}). للمتابعة فقط، البوت لا يشتري.",
+    "watch_hit": "🎯 {coin} وصل مستوى {level}: السعر الآن {price}.{next} للمتابعة فقط، البوت لا يشتري.",
+    "watch_next": " المستوى التالي {level}.",
     "placed_head": "📌 وضع البوت أوامر شراء BTC على OKX",
     "placed_reason": "وصل سعر BTC إلى {price}، وهو أقل من سعر التفعيل {arm}.",
     "placed_plan": "حجم الخطة: {amount}، محسوبًا من رصيد USDT في الحساب الفرعي.",
@@ -2238,6 +2265,7 @@ class Bot:
         if not live:
             out.append(I(T("mode_paper")))
         out += [I(x) for x in foot]
+        out += self.watch_lines(getattr(self, "watch_cfg", []))     # watch-only coins (bought by hand)
         if got.get("_fut") is not None:                  # futures balance right above the time line
             out.append(self.fut_line(got["_fut"]))
         out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
@@ -2281,6 +2309,59 @@ class Bot:
             if spent + have > self.max_plan + 0.5:
                 L.append(T("bal_extra", amount=money(spent + have - self.max_plan)))
         return L
+
+    def watch_px(self, coin):
+        """Last price of a watched coin, or None. OKX may spell the pair XANT-USDT or xANT-USDT: both are tried."""
+        cache = self.__dict__.setdefault("_watch_inst", {})
+        names = [cache[coin]] if coin in cache else [f"{coin}-USDT", f"{coin[0].lower()}{coin[1:]}-USDT"]
+        for inst in names:
+            try:
+                px = float(self.ex.ticker(inst)[0])
+            except Exception:
+                continue
+            if px > 0:
+                cache[coin] = inst
+                return px
+        return None
+
+    def watch_check(self, watch):
+        """One alert when a watched coin is within 2% of a level, one when it reaches it; again after +5% above."""
+        st = self.st
+        for coin, levels in watch:
+            px = self.watch_px(coin)
+            if px is None:
+                continue
+            w = st.d.setdefault("watch", {}).setdefault(coin, {"near": [], "hit": []})
+            w["px"] = px
+            for i, lv in enumerate(levels):
+                k = f"{lv:g}"
+                if px >= lv * 1.05:                                  # well above again: may alert next time
+                    w["near"] = [x for x in w["near"] if x != k]
+                    w["hit"] = [x for x in w["hit"] if x != k]
+                elif px <= lv and k not in w["hit"]:
+                    w["hit"].append(k)
+                    if k not in w["near"]:
+                        w["near"].append(k)
+                    nxt = levels[i + 1] if i + 1 < len(levels) else None
+                    self.tg.send(T("watch_hit", coin=iso(coin), level=pfmt(lv) + "$", price=pfmt(px) + "$",
+                                   next=T("watch_next", level=pfmt(nxt) + "$") if nxt else ""))
+                elif lv < px <= lv * 1.02 and k not in w["near"]:
+                    w["near"].append(k)
+                    self.tg.send(T("watch_near", coin=iso(coin), level=pfmt(lv) + "$", price=pfmt(px) + "$",
+                                   dist=pct((lv / px - 1) * 100)))
+            st.save()
+
+    def watch_lines(self, watch):
+        out = []
+        for coin, levels in watch:
+            px = (self.st.d.get("watch", {}).get(coin) or {}).get("px")
+            if not px:
+                continue
+            below = [lv for lv in levels if lv < px]
+            out.append(T("watch_line", coin=iso(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
+                         dist=pct((below[0] / px - 1) * 100)) if below else
+                       T("watch_line_low", coin=iso(coin), price=pfmt(px) + "$"))
+        return out
 
     def once_alert(self, key, text):
         if self.st.d["alerts"].get(key) != text:
@@ -2959,6 +3040,7 @@ def main():
               min_plan=g("LADDER_MIN_BUDGET", 500), max_plan=g("LADDER_MAX_BUDGET", 7000),
               a_prices=None if test else a_prices(), a_w=None if test else a_weights())
     bot.base_budget = g("LADDER_BASE_BUDGET", 2600)
+    bot.watch_cfg = [] if test else watch_list()
     tg.plan_fn = bot.plan_line                        # 2nd line of every message: base budget vs plan now
     tg.label_fn = bot.label                           # active plan in the status line
     tg.price_fn = bot.price_line                      # BTC price = first line of every message
@@ -3226,6 +3308,10 @@ def main():
                 bot.tick(btc)
                 bot.cash_check()
                 bot.target_check(btc, targets)
+                try:
+                    bot.watch_check(bot.watch_cfg)
+                except Exception as e:
+                    log(f"watch error: {e}")
 
             t = cairo_dt()
             day = t.strftime("%Y-%m-%d")
@@ -3871,12 +3957,28 @@ def selftest():
     bX.max_plan = 7000.0; bX.a_prices, bX.a_w = a_prices(), a_weights()
     eX.px["BTC"] = 43000.0; bX.tick(43000)
     assert abs(sX.d["plan"] - 7000) < 1 and abs(sX.lv(53400)["alloc"] - 1750) < 1, (sX.d["plan"], sX.lv(53400)["alloc"])
+    # WATCH only (xANT bought by hand): no orders, one alert near / at each level, again after +5%
+    assert watch_list() == [("XANT", [110.6, 97.2, 89.0, 83.0, 74.0])] and watch_list("") == []
+    assert watch_list("XANT:1,x;SOL:90,80") == [("SOL", [90.0, 80.0])], "bad part skipped"
+    eW, sW, bW, outW = fresh("sW.json", 2000.0)
+    bW.watch_cfg = watch_list()
+    eW.px["XANT"] = 114.5; n0 = len(outW); iocs0 = len(eW.iocs)
+    bW.watch_check(bW.watch_cfg); assert len(outW) == n0
+    eW.px["XANT"] = 112.0; bW.watch_check(bW.watch_cfg); bW.watch_check(bW.watch_cfg)
+    assert len(outW) == n0 + 1 and "قرّب" in outW[-1] and "110.6" in outW[-1]
+    eW.px["XANT"] = 110.0; bW.watch_check(bW.watch_cfg); bW.watch_check(bW.watch_cfg)
+    assert len(outW) == n0 + 2 and "وصل" in outW[-1] and "97.20" in outW[-1], outW[-1]
+    eW.px["XANT"] = 117.0; bW.watch_check(bW.watch_cfg); eW.px["XANT"] = 110.0; bW.watch_check(bW.watch_cfg)
+    assert len(outW) == n0 + 3 and "وصل" in outW[-1], "alerts again after +5%"
+    assert len(eW.iocs) == iocs0 and not eW.paper_limits.get("XANT"), "watch never buys"
+    assert any("XANT" in l and "97.20" in l for l in bW.watch_lines(bW.watch_cfg))
+    bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,160-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,160-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only")
 
 
 if __name__ == "__main__":
