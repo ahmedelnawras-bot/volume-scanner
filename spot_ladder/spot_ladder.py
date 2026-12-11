@@ -3058,6 +3058,8 @@ def main():
     if acct:
         log("OKX " + os.environ.get("LADDER_SUBACCOUNT", "spoot") + ": " + acct)
         foot = [T("t_start_ok", account=os.environ.get("LADDER_SUBACCOUNT", "spoot"))]
+    bot.fut_setup()                                   # optional: read-only key of the main (futures) account -
+                                                      # before the start summary, so it shows the futures line too
     tg.send(bot.summary(ex.ticker("BTC-USDT")[0], foot=foot))
     # was the bot down? (last heartbeat saved in the state)
     now_ts = time.time()
@@ -3086,7 +3088,6 @@ def main():
         except Exception as e:
             log(f"phantom fix failed: {e}")
             tg.send(T("error", error=str(e)[:200]))
-    bot.fut_setup()                                   # optional: read-only key of the main (futures) account
     targets = [float(x) for x in os.environ.get("LADDER_TARGETS", "80000,100000,115000").split(",") if x.strip()]
     heartbeat_url = os.environ.get("LADDER_HEARTBEAT_URL", "").strip()
     last_key_check = last_beat = 0.0
