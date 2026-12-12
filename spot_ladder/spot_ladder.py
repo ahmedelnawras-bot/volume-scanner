@@ -76,7 +76,8 @@ A_LEVELS_DEFAULT = "42160,40700,38700,36500,35200"
 # Watch only (Dec 2026, Nour buys these by hand): alerts when the price comes near / reaches a level. No orders.
 # LADDER_WATCH = "COIN:level,level,...;COIN2:..."  xANT = OKX tokenized Anthropic stock (Nasdaq: ANT):
 # 110.6 recent low (9 Dec) | 97.2 first-day close | 89 close of 20 Nov | 83 IPO price | 74 post-IPO low 73.85
-WATCH_DEFAULT = "XANT:110.6,97.2,89,83,74"
+# xNVDA (NVIDIA): 123.5 support 123.45 + low 122.46 | 113.5 bottom of the 123.5-113.5 zone | 100 round | 87 Apr-2025 low
+WATCH_DEFAULT = "XANT:110.6,97.2,89,83,74;XNVDA:123.5,113.5,100,87"
 
 
 def watch_list(txt=None):
@@ -3963,10 +3964,11 @@ def selftest():
     eX.px["BTC"] = 43000.0; bX.tick(43000)
     assert abs(sX.d["plan"] - 7000) < 1 and abs(sX.lv(53400)["alloc"] - 1750) < 1, (sX.d["plan"], sX.lv(53400)["alloc"])
     # WATCH only (xANT bought by hand): no orders, one alert near / at each level, again after +5%
-    assert watch_list() == [("XANT", [110.6, 97.2, 89.0, 83.0, 74.0])] and watch_list("") == []
+    assert watch_list() == [("XANT", [110.6, 97.2, 89.0, 83.0, 74.0]), ("XNVDA", [123.5, 113.5, 100.0, 87.0])]
+    assert watch_list("") == []
     assert watch_list("XANT:1,x;SOL:90,80") == [("SOL", [90.0, 80.0])], "bad part skipped"
     eW, sW, bW, outW = fresh("sW.json", 2000.0)
-    bW.watch_cfg = watch_list()
+    bW.watch_cfg = watch_list()[:1]
     eW.px["XANT"] = 114.5; n0 = len(outW); iocs0 = len(eW.iocs)
     bW.watch_check(bW.watch_cfg); assert len(outW) == n0
     eW.px["XANT"] = 112.0; bW.watch_check(bW.watch_cfg); bW.watch_check(bW.watch_cfg)
@@ -3980,6 +3982,11 @@ def selftest():
     assert bW.summary(110.0).rstrip().splitlines()[-1].count("XANT") == 1, "xANT is the summary's last line"
     assert "XANT" in bW.panel()[0].rstrip().splitlines()[-1], "xANT is the panel's last line"
     assert "غير متاح" in bW.watch_lines([("NOPE", [1.0])])[0], "shown even without a price"
+    eW.px["XNVDA"] = 127.9; bW.watch_cfg = watch_list(); n1 = len(outW)
+    eW.px["XNVDA"] = 125.0; bW.watch_check(bW.watch_cfg)
+    assert len(outW) == n1 + 1 and "XNVDA" in outW[-1] and "123.50" in outW[-1], "own message per stock"
+    last2 = bW.summary(110.0).rstrip().splitlines()[-2:]
+    assert "XANT" in last2[0] and "XNVDA" in last2[1], last2
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
