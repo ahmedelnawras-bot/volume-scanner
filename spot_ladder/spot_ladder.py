@@ -78,6 +78,14 @@ A_LEVELS_DEFAULT = "42160,40700,38700,36500,35200"
 # 110.6 recent low (9 Dec) | 97.2 first-day close | 89 close of 20 Nov | 83 IPO price | 74 post-IPO low 73.85
 # xNVDA (NVIDIA): 123.5 support 123.45 + low 122.46 | 113.5 bottom of the 123.5-113.5 zone | 100 round | 87 Apr-2025 low
 WATCH_DEFAULT = "XANT:110.6,97.2,89,83,74;XNVDA:123.5,113.5,100,87"
+WATCH_NAMES = {"XANT": "Anthropic", "XNVDA": "NVIDIA"}      # shown next to the symbol
+
+
+def wname(coin):
+    """'XANT (Anthropic)' - symbol plus the company name, kept left-to-right in the Arabic line."""
+    n = WATCH_NAMES.get(coin)
+    return iso(f"{coin} ({n})" if n else coin)
+
 
 
 def watch_list(txt=None):
@@ -2346,11 +2354,11 @@ class Bot:
                     if k not in w["near"]:
                         w["near"].append(k)
                     nxt = levels[i + 1] if i + 1 < len(levels) else None
-                    self.tg.send(T("watch_hit", coin=iso(coin), level=pfmt(lv) + "$", price=pfmt(px) + "$",
+                    self.tg.send(T("watch_hit", coin=wname(coin), level=pfmt(lv) + "$", price=pfmt(px) + "$",
                                    next=T("watch_next", level=pfmt(nxt) + "$") if nxt else ""))
                 elif lv < px <= lv * 1.02 and k not in w["near"]:
                     w["near"].append(k)
-                    self.tg.send(T("watch_near", coin=iso(coin), level=pfmt(lv) + "$", price=pfmt(px) + "$",
+                    self.tg.send(T("watch_near", coin=wname(coin), level=pfmt(lv) + "$", price=pfmt(px) + "$",
                                    dist=pct((lv / px - 1) * 100)))
             st.save()
 
@@ -2360,12 +2368,12 @@ class Bot:
         for coin, levels in watch:
             px = self.watch_px(coin)
             if px is None:
-                out.append(T("watch_line_na", coin=iso(coin)))
+                out.append(T("watch_line_na", coin=wname(coin)))
                 continue
             below = [lv for lv in levels if lv < px]
-            out.append(T("watch_line", coin=iso(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
+            out.append(T("watch_line", coin=wname(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
                          dist=pct((below[0] / px - 1) * 100)) if below else
-                       T("watch_line_low", coin=iso(coin), price=pfmt(px) + "$"))
+                       T("watch_line_low", coin=wname(coin), price=pfmt(px) + "$"))
         return out
 
     def once_alert(self, key, text):
@@ -3984,9 +3992,9 @@ def selftest():
     assert "غير متاح" in bW.watch_lines([("NOPE", [1.0])])[0], "shown even without a price"
     eW.px["XNVDA"] = 127.9; bW.watch_cfg = watch_list(); n1 = len(outW)
     eW.px["XNVDA"] = 125.0; bW.watch_check(bW.watch_cfg)
-    assert len(outW) == n1 + 1 and "XNVDA" in outW[-1] and "123.50" in outW[-1], "own message per stock"
+    assert len(outW) == n1 + 1 and "XNVDA (NVIDIA)" in outW[-1] and "123.50" in outW[-1], "own message per stock"
     last2 = bW.summary(110.0).rstrip().splitlines()[-2:]
-    assert "XANT" in last2[0] and "XNVDA" in last2[1], last2
+    assert "XANT (Anthropic)" in last2[0] and "XNVDA (NVIDIA)" in last2[1], last2
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
