@@ -69,10 +69,10 @@ from datetime import datetime, timezone
 LEVELS = [(53400, 0.10), (52600, 0.15), (51000, 0.20), (50150, 0.25), (49200, 0.30)]
 # Plan A (Dec 2026): its own prices (LADDER_A_LEVELS) on supports below 42k, and its own weights
 # (LADDER_A_WEIGHTS, %) with more money on the first two levels. Plan B keeps the levels/weights above.
-# 42,160 start (over the 42k round number, Dec-2023/Feb-2024 range) | 40,700 over the 40.2-40.6k lows (11 & 18 Dec 2023, 19 Jan 2024) |
-# 38,700 over the 23 Jan 2024 low ~38.5k | 36,500 over the 22 Feb 2022 low 36.4k and the Nov-2023 range |
-# 35,200 over the 34.3-35.0k cluster (14 Nov 2023 low 34,970, 24 Feb 2022 low 34,320, 2021 volume point 34.5k)
-A_LEVELS_DEFAULT = "42160,40700,38700,36500,35200"
+# (18 Dec 2026) on the supports between 41k and 38.5k:
+# 40,999 over the 5-Dec-2026 low 40,864 (52-week low) | 40,650 over the 40.2-40.6k lows (11 & 18 Dec 2023, 19 Jan 2024) |
+# 40,050 over the round 40,000 | 39,300 halfway, no support between 40k and 38.5k | 38,610 over the 23-Jan-2024 low ~38.5k
+A_LEVELS_DEFAULT = "40999,40650,40050,39300,38610"
 # Watch only (Dec 2026, Nour buys these by hand): alerts when the price comes near / reaches a level. No orders.
 # LADDER_WATCH = "COIN:level,level,...;COIN2:..."  xANT = OKX tokenized Anthropic stock (Nasdaq: ANT):
 # 110.6 recent low (9 Dec) | 97.2 first-day close | 89 close of 20 Nov | 83 IPO price | 74 post-IPO low 73.85
@@ -3696,15 +3696,15 @@ def selftest():
     assert any("تحت آخر مستوى" in t for t in out6)
     e6.px["BTC"] = 44000; b6.tick(44000); b6.tick(44000)    # the new ladder fills
     assert all(s6.lv(lv)["alts"] == "done" for lv, _ in LEVELS) and 490 < s6.d["spent"] <= 500.5, s6.d["spent"]
-    # money arrives with the price under levels 1-2 only (Plan A 42,100 ladder): both bought now, 3-5 as limits
+    # money arrives with the price under levels 1-2 only (Plan A 40,999 ladder): both bought now, 3-5 as limits
     e7, s7, b7, out7 = fresh("s7.json", 0.0)
     b7.a_prices, b7.a_w = a_prices(), a_weights()
-    e7.px["BTC"] = 39500.0; b7.tick(39500)
+    e7.px["BTC"] = 40300.0; b7.tick(40300)
     assert not s7.d["armed"] and any("دون تنفيذ الشراء" in t for t in out7), "no money: alert only"
-    e7.bal = 2000.0; b7.tick(39500); b7.tick(39500)
+    e7.bal = 2000.0; b7.tick(40300); b7.tick(40300)
     assert s7.d["armed"] and s7.lv(53400)["btc"] == "filled" and s7.lv(52600)["btc"] == "filled"
-    assert b7.px(53400) < 40000 and b7.px(52600) < 40000, "bought at market, not at 42,100 / 40,700"
-    assert [e7.paper_limits[s7.lv(lv)["btc_id"]][1] for lv in (51000, 50150, 49200)] == [38700, 36500, 35200]
+    assert b7.px(53400) < 40600 and b7.px(52600) < 40600, "bought at market, not at 40,999 / 40,650"
+    assert [e7.paper_limits[s7.lv(lv)["btc_id"]][1] for lv in (51000, 50150, 49200)] == [40050, 39300, 38610]
     assert 890 < s7.d["spent"] <= 900.5 and any("فورًا بسعر السوق" in t for t in out7), s7.d["spent"]
     b7.cancel_open(); assert "re_px" not in s7.d
     # ---- client ids are unique per round (old bug: a new round re-read the OLD order with the same id)
@@ -3925,22 +3925,22 @@ def selftest():
     print(bL.history_text())
     print()
     print(bot.summary(48000))
-    # Plan A on its own prices (42,100 .. 35,200) and weights (15/20/20/20/25); Plan B keeps the original ones
-    assert a_prices() == [42160, 40700, 38700, 36500, 35200] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
+    # Plan A on its own prices (40,999 .. 38,610) and weights (15/20/20/20/25); Plan B keeps the original ones
+    assert a_prices() == [40999, 40650, 40050, 39300, 38610] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
     assert a_prices("1,2,3,4,5") == a_prices() and a_weights("50,50") == a_weights(), "bad settings -> defaults"
     eA, sA, bA, outA = fresh("sA42.json", 2000.0)
     bA.a_prices, bA.a_w = a_prices(), a_weights()
-    assert abs(bA.arm_px() - 42160 * 55000 / 53400) < 0.1 and abs(bA.disarm_px() - 42160 * 65000 / 53400) < 0.1
+    assert abs(bA.arm_px() - 40999 * 55000 / 53400) < 0.1 and abs(bA.disarm_px() - 40999 * 65000 / 53400) < 0.1
     eA.px["BTC"] = 50000.0; bA.tick(50000)
-    assert not sA.d["armed"], "Plan A must wait for ~43.4k"
-    eA.px["BTC"] = 43000.0; bA.tick(43000)
+    assert not sA.d["armed"], "Plan A must wait for ~42.2k"
+    eA.px["BTC"] = 42000.0; bA.tick(42000)
     assert sA.d["armed"]
-    for (lv, w), want in zip(LEVELS, [42160, 40700, 38700, 36500, 35200]):
+    for (lv, w), want in zip(LEVELS, [40999, 40650, 40050, 39300, 38610]):
         assert eA.paper_limits[sA.lv(lv)["btc_id"]][1] == want, (lv, eA.paper_limits[sA.lv(lv)["btc_id"]])
     assert abs(sA.lv(53400)["alloc"] - 500) < 1 and abs(sA.lv(49200)["alloc"] - 500) < 1, [sA.lv(l)["alloc"] for l, _ in LEVELS]
-    assert bA.lvname(52600).startswith("2 (") and "40,700" in bA.lvname(52600)
-    bA.switch_to_b(43000)
-    assert bA.px(52600) == round(43000 * 52600 / 53400, 1)
+    assert bA.lvname(52600).startswith("2 (") and "40,650" in bA.lvname(52600)
+    bA.switch_to_b(42000)
+    assert bA.px(52600) == round(42000 * 52600 / 53400, 1)
     assert abs(sA.lv(52600)["alloc"] / sA.lv(49200)["alloc"] - 0.5) < 0.01, "Plan B keeps 10/15/20/25/30"
     # REVIEW 8 Dec: new ladder under the whole plan, a level fills there, then BTC rises past the cancel price
     e8, s8, b8, out8 = fresh("s8.json", 2000.0)
@@ -3948,15 +3948,15 @@ def selftest():
     e8.px["BTC"] = 34000.0; b8.tick(34000); b8.tick(34000)
     assert s8.lv(49200)["btc"] == "filled" and abs(s8.lv(49200)["px_at"] - 34000) < 200
     p1 = b8.px(53400)
-    assert p1 == round(34000 * 40700 / 42160, 1), p1
+    assert p1 == round(34000 * 40650 / 40999, 1), p1
     e8.px["BTC"] = p1 - 50; b8.tick(p1 - 50); b8.tick(p1 - 50)
     assert s8.lv(53400)["btc"] == "filled" and s8.lv(53400)["alts"] == "done"
     e8.px["BTC"] = 52000.0; b8.tick(52000)                 # above 51,318: open limits cancelled
     assert not s8.d["armed"] and "re_px" not in s8.d
     assert b8.px(53400) == p1, "a level bought on the new ladder keeps its price after the cancel"
-    assert b8.px(52600) == 40700, b8.px(52600)
-    e8.px["BTC"] = 43000.0; b8.tick(43000)                 # back under 43,423: the plan's own prices again
-    assert s8.d["armed"] and e8.paper_limits[s8.lv(52600)["btc_id"]][1] == 40700
+    assert b8.px(52600) == 40650, b8.px(52600)
+    e8.px["BTC"] = 42000.0; b8.tick(42000)                 # back under 42,227: the plan's own prices again
+    assert s8.d["armed"] and e8.paper_limits[s8.lv(52600)["btc_id"]][1] == 40650
     # Plan B paused, BTC falls under the whole Plan B ladder, then resume: nearest level now + new ladder below
     e9, s9, b9, out9 = fresh("s9.json", 2600.0)
     e9.px["BTC"] = 60000.0; b9.switch_to_b(60000)
@@ -3969,7 +3969,7 @@ def selftest():
     # plan cap follows max_plan (7,000 on Railway)
     eX, sX, bX, outX = fresh("sX.json", 10000.0)
     bX.max_plan = 7000.0; bX.a_prices, bX.a_w = a_prices(), a_weights()
-    eX.px["BTC"] = 43000.0; bX.tick(43000)
+    eX.px["BTC"] = 42000.0; bX.tick(42000)
     assert abs(sX.d["plan"] - 7000) < 1 and abs(sX.lv(53400)["alloc"] - 1750) < 1, (sX.d["plan"], sX.lv(53400)["alloc"])
     # WATCH only (xANT bought by hand): no orders, one alert near / at each level, again after +5%
     assert watch_list() == [("XANT", [110.6, 97.2, 89.0, 83.0, 74.0]), ("XNVDA", [123.5, 113.5, 100.0, 87.0])]
@@ -4001,7 +4001,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 42,160-35,200 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 40,999-38,610 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only")
 
 
 if __name__ == "__main__":
