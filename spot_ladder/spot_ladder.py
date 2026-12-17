@@ -3996,12 +3996,42 @@ def selftest():
     last2 = bW.summary(110.0).rstrip().splitlines()[-2:]
     assert "XANT (Anthropic)" in last2[0] and "XNVDA (NVIDIA)" in last2[1], last2
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
+    # REVIEW 18 Dec: end-to-end on the 40,999 ladder - near alert, arm, Plan B, back to A under two levels
+    # (catch-up at market), partial sell, sell-all, history
+    eZ, sZ, bZ, outZ = fresh("sZ.json", 3000.0)
+    bZ.a_prices, bZ.a_w = a_prices(), a_weights()
+    eZ.px["BTC"] = 45000.0; bZ.tick(45000); bZ.near_check(45000)
+    assert not sZ.d["armed"] and not any("اقترب سعر" in t for t in outZ)
+    eZ.px["BTC"] = 43400.0; bZ.tick(43400); bZ.near_check(43400); bZ.near_check(43300)
+    assert sum("اقترب سعر" in t for t in outZ) == 1, "one near alert under 43,494"
+    eZ.px["BTC"] = 42000.0; bZ.tick(42000)
+    assert sZ.d["armed"] and [eZ.paper_limits[sZ.lv(lv)["btc_id"]][1] for lv, _ in LEVELS] == [40999, 40650, 40050, 39300, 38610]
+    assert [round(sZ.lv(lv)["alloc"]) for lv, _ in LEVELS] == [750, 600, 450, 450, 750]
+    bZ.switch_to_b(42000)
+    assert bZ.is_b() and sZ.lv(53400)["btc"] == "filled" and bZ.px(52600) == round(42000 * 52600 / 53400, 1)
+    eZ.px["BTC"] = 41000.0; bZ.tick(41000); bZ.tick(41000)
+    assert sZ.lv(52600)["btc"] == "filled", "B level 2 (41,371) filled"
+    bZ.switch_to_a()
+    assert not bZ.is_b() and not sZ.d["armed"]
+    eZ.px["BTC"] = 40500.0; bZ.tick(40500); bZ.tick(40500)
+    assert sZ.d["armed"] and sZ.lv(53400)["btc"] == "filled" and sZ.lv(52600)["btc"] == "filled", "A L1/L2 bought now"
+    assert [eZ.paper_limits[sZ.lv(lv)["btc_id"]][1] for lv in (51000, 50150, 49200)] == [40050, 39300, 38610]
+    assert all(sZ.lv(lv)["alts"] == "done" for lv in (53400, 52600))
+    held = {c: f["qty"] for c, f in sZ.d["fills"].items() if f["qty"] > 0}
+    assert {"BTC", "ETH", "SOL", "LINK", "NEAR", "PEPE"} <= set(held), held
+    bZ.sell_part(0.5)
+    assert sZ.d.get("reserve", 0) > 0 and abs(sZ.d["fills"]["BTC"]["qty"] - held["BTC"] / 2) < held["BTC"] * 0.01
+    bZ.sell_all()
+    assert sZ.d["paused"] and not bZ.is_b() and not sZ.d.get("reserve") and \
+        all(f["qty"] <= 0 for f in sZ.d["fills"].values()), sZ.d["fills"]
+    h = bZ.history_text()
+    assert "بيع" in h and len(bZ.history_csv().splitlines()) > 10
     print("\nSELFTEST OK: limits placed at 55k, wick fill, alts bought once, SOL pump -> 60/40 BTC/ETH backup, "
           "ETH pump -> backup all BTC, halted coin skipped, cancel at 65k and re-place at 55k, budget cap, crash pause, NO-MONEY: missed level alerted, no buy after bounce, limits only at levels, alts wait for BTC <= level+2%, "
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 40,999-38,610 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 40,999-38,610 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only, E2E 18 Dec (near, arm, B, back to A catch-up, partial, sell-all, history)")
 
 
 if __name__ == "__main__":
