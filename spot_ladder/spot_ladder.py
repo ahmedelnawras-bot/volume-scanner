@@ -79,8 +79,9 @@ ALL_KEYS = [k for k, _ in LEVELS] + EXTRA_KEYS
 # LADDER_WATCH = "COIN:level,level,...;COIN2:..."  xANT = OKX tokenized Anthropic stock (Nasdaq: ANT):
 # 110.6 recent low (9 Dec) | 97.2 first-day close | 89 close of 20 Nov | 83 IPO price | 74 post-IPO low 73.85
 # xNVDA (NVIDIA): 123.5 support 123.45 + low 122.46 | 113.5 bottom of the 123.5-113.5 zone | 100 round | 87 Apr-2025 low
-WATCH_DEFAULT = "XANT:110.6,97.2,89,83,74;XNVDA:123.5,113.5,100,87"
-WATCH_NAMES = {"XANT": "Anthropic", "XNVDA": "NVIDIA"}      # shown next to the symbol
+# xSPCX (SpaceX): 140 rebound zone | 135 IPO price (11 Jun 2026) | 120 round | 114.3 OKX low (2 Dec) | 100 round
+WATCH_DEFAULT = "XANT:110.6,97.2,89,83,74;XNVDA:123.5,113.5,100,87;XSPCX:140,135,120,114.3,100"
+WATCH_NAMES = {"XANT": "Anthropic", "XNVDA": "NVIDIA", "XSPCX": "SpaceX"}      # shown next to the symbol
 
 
 def wname(coin):
@@ -4018,7 +4019,8 @@ def selftest():
     eX.px["BTC"] = 42000.0; bX.tick(42000)
     assert abs(sX.d["plan"] - 7000) < 1 and abs(sX.lv(53400)["alloc"] - 1750) < 1, (sX.d["plan"], sX.lv(53400)["alloc"])
     # WATCH only (xANT bought by hand): no orders, one alert near / at each level, again after +5%
-    assert watch_list() == [("XANT", [110.6, 97.2, 89.0, 83.0, 74.0]), ("XNVDA", [123.5, 113.5, 100.0, 87.0])]
+    assert watch_list() == [("XANT", [110.6, 97.2, 89.0, 83.0, 74.0]), ("XNVDA", [123.5, 113.5, 100.0, 87.0]),
+                            ("XSPCX", [140.0, 135.0, 120.0, 114.3, 100.0])]
     assert watch_list("") == []
     assert watch_list("XANT:1,x;SOL:90,80") == [("SOL", [90.0, 80.0])], "bad part skipped"
     eW, sW, bW, outW = fresh("sW.json", 2000.0)
@@ -4039,11 +4041,15 @@ def selftest():
     assert "97.20 (-11.6%)" in clean[1] and "فاضل 4 من 5" in clean[2], clean
     assert "XANT" in bW.panel()[0].rstrip().splitlines()[-1], "xANT is the panel's last line"
     assert "غير متاح" in bW.watch_lines([("NOPE", [1.0])])[0], "shown even without a price"
-    eW.px["XNVDA"] = 127.9; bW.watch_cfg = watch_list(); n1 = len(outW)
+    eW.px["XNVDA"] = 127.9; eW.px["XSPCX"] = 150.3; bW.watch_cfg = watch_list()[:2]; n1 = len(outW)
     eW.px["XNVDA"] = 125.0; bW.watch_check(bW.watch_cfg)
     assert len(outW) == n1 + 1 and "XNVDA (NVIDIA)" in outW[-1] and "123.50" in outW[-1], "own message per stock"
     last6 = bW.summary(110.0).rstrip().splitlines()[-6:]
     assert "XANT (Anthropic)" in last6[0] and "XNVDA (NVIDIA)" in last6[3] and "123.50" in last6[4], last6
+    bW.watch_cfg = watch_list(); eW.px["XSPCX"] = 142.0; bW.watch_check(bW.watch_cfg)
+    assert "XSPCX (SpaceX)" in outW[-1] and "140.00" in outW[-1], outW[-1]
+    assert "XSPCX (SpaceX)" in bW.summary(110.0).rstrip().splitlines()[-3]
+    bW.watch_cfg = watch_list()[:2]
     pl = bW.panel()[0].rstrip().splitlines()[-2:]
     assert "XANT" in pl[0] and "XNVDA" in pl[1], "panel keeps one line per stock"
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
