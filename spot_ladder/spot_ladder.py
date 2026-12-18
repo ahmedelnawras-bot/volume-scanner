@@ -72,7 +72,9 @@ LEVELS = [(53400, 0.10), (52600, 0.15), (51000, 0.20), (50150, 0.25), (49200, 0.
 # (18 Dec 2026) on the supports between 41k and 38.5k:
 # 40,999 over the 5-Dec-2026 low 40,864 (52-week low) | 40,650 over the 40.2-40.6k lows (11 & 18 Dec 2023, 19 Jan 2024) |
 # 40,050 over the round 40,000 | 39,300 halfway, no support between 40k and 38.5k | 38,610 over the 23-Jan-2024 low ~38.5k
-A_LEVELS_DEFAULT = "40999,40650,40050,39300,38610"
+A_LEVELS_DEFAULT = "40999,40650,40050,39300,38610,36410"   # 6th level (18 Dec): 36,410 over the 22-Feb-2022 low 36,372
+EXTRA_KEYS = [48300]                     # state slot of Plan A level 6 (Plan B keeps 5 levels)
+ALL_KEYS = [k for k, _ in LEVELS] + EXTRA_KEYS
 # Watch only (Dec 2026, Nour buys these by hand): alerts when the price comes near / reaches a level. No orders.
 # LADDER_WATCH = "COIN:level,level,...;COIN2:..."  xANT = OKX tokenized Anthropic stock (Nasdaq: ANT):
 # 110.6 recent low (9 Dec) | 97.2 first-day close | 89 close of 20 Nov | 83 IPO price | 74 post-IPO low 73.85
@@ -104,7 +106,7 @@ def watch_list(txt=None):
             out.append((coin.strip().upper(), levels))
     return out
 
-A_WEIGHTS_DEFAULT = "25,20,15,15,25"
+A_WEIGHTS_DEFAULT = {5: "25,20,15,15,25", 6: "25,20,15,10,15,15"}
 
 
 def a_prices(txt=None):
@@ -114,19 +116,21 @@ def a_prices(txt=None):
             p = [float(x) for x in raw.replace(" ", "").split(",")]
         except ValueError:
             continue
-        if len(p) == len(LEVELS) and all(a > b > 0 for a, b in zip(p, p[1:])):
+        if len(p) in (len(LEVELS), len(ALL_KEYS)) and all(a > b > 0 for a, b in zip(p, p[1:])):
             return p
     return None
 
 
-def a_weights(txt=None):
-    """Plan A weights from LADDER_A_WEIGHTS ('15,20,20,20,25'); anything malformed -> the default."""
-    for raw in (txt if txt is not None else os.environ.get("LADDER_A_WEIGHTS", ""), A_WEIGHTS_DEFAULT):
+def a_weights(txt=None, n=None):
+    """Plan A weights from LADDER_A_WEIGHTS ('25,20,15,10,15,15'), one per Plan A level (n = how many levels);
+    anything malformed or a different count -> the default for n levels."""
+    n = n or len(a_prices() or LEVELS)
+    for raw in (txt if txt is not None else os.environ.get("LADDER_A_WEIGHTS", ""), A_WEIGHTS_DEFAULT.get(n, "")):
         try:
             w = [float(x) for x in raw.replace("%", "").split(",")]
         except ValueError:
             continue
-        if len(w) == len(LEVELS) and all(x > 0 for x in w) and abs(sum(w) - 100) < 0.01:
+        if len(w) == n and all(x > 0 for x in w) and abs(sum(w) - 100) < 0.01:
             return [x / 100 for x in w]
     return None
 BTC_W = 0.30
@@ -1277,11 +1281,24 @@ class Bot:
 
     def a_px(self, lv):
         """Plan A price of a level (its own price list if set, else the original level price)."""
-        return self.a_prices[self.num(lv) - 1] if self.a_prices else lv
+        if self.a_prices and self.num(lv) <= len(self.a_prices):
+            return self.a_prices[self.num(lv) - 1]
+        return lv
 
     def a_levels(self):
         """Plan A [(level, weight)] - its own weights if set, else the shared ones."""
-        return [(lv, w) for (lv, _), w in zip(LEVELS, self.a_w)] if self.a_w else list(LEVELS)
+        if not self.a_w:
+            return list(LEVELS)
+        return list(zip(ALL_KEYS[:len(self.a_w)], self.a_w))
+
+    def keys(self):
+        """Level slots of the active plan (Plan A may have 6, Plan B always 5)."""
+        return [lv for lv, _ in self.lvls()]
+
+    def any_keys(self):
+        """Active slots plus any other slot that has a state (safety loops: resume, busy, cash check)."""
+        have = self.st.d.get("levels", {})
+        return self.keys() + [k for k in ALL_KEYS if k not in self.keys() and str(k) in have]
 
     def lvls(self):
         """[(level, weight)] of the active plan (Plan B keeps the original weights)."""
@@ -1306,7 +1323,7 @@ class Bot:
         """One mark per level (level 1 first, read right to left): ● bought  ○ level not reached
         ◐ level reached, coin still to buy  ✕ skipped (its money went to the backup)."""
         marks = []
-        for lv, _ in LEVELS:
+        for lv in self.keys():
             s = self.st.lv(lv)
             if not s["btc"].startswith("filled"):
                 marks.append("○")
@@ -1345,7 +1362,7 @@ class Bot:
         return sep.join(out)
 
     def num(self, lv):
-        return [x for x, _ in LEVELS].index(lv) + 1
+        return ALL_KEYS.index(lv) + 1
 
     def lvname(self, lv):
         """'2 (58,371$)' - level number + its price in the active plan."""
@@ -1422,7 +1439,7 @@ class Bot:
 
     def blocking_alts(self):
         """A level whose BTC is bought but whose alts are not: switching now would forget them."""
-        for lv, _ in LEVELS:
+        for lv in self.any_keys():
             s = self.st.lv(lv)
             if s["btc"].startswith("filled") and s["alts"] != "done" and not s["alts"].startswith("skipped"):
                 return lv
@@ -1452,7 +1469,7 @@ class Bot:
 
     def pin_bought_prices(self):
         """Before the level prices change (A<->B), remember the price of every level already bought."""
-        for lv, _ in LEVELS:
+        for lv in self.any_keys():
             s = self.st.lv(lv)
             if s["btc"].startswith("filled") and not s.get("px_at"):
                 s["px_at"] = self.px(lv)
@@ -1700,7 +1717,7 @@ class Bot:
     def busy(self):
         st = self.st
         return st.d.get("selling") or st.d.get("switching") or st.d.get("part_selling") or any(
-            st.lv(lv).get("btc") in ("placing", "buying") or st.lv(lv).get("alts") == "in progress" for lv, _ in LEVELS)
+            st.lv(lv).get("btc") in ("placing", "buying") or st.lv(lv).get("alts") == "in progress" for lv in self.any_keys())
 
     def part_preview(self, frac):
         h = self.holdings()
@@ -1882,7 +1899,7 @@ class Bot:
         lines = ["<blockquote>" + B(T("h_price", price=heavy(money(last)))) + "\n" + T("h_chg", dot=dt, pct=pt) +
                  "</blockquote>",
                  B(T("status_off" if st.d.get("paused") else "status_on") + self.label()[1]), ""]
-        nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
+        nxt = [lv for lv in self.keys() if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
         if nxt:
             lines.append(T("s_next", n=self.num(nxt[0]), price=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / last - 1))))
         if not st.d["armed"] and nxt:
@@ -2171,7 +2188,7 @@ class Bot:
         out = [B(RLM + (title or TXT["t_summary"]))]
         if btc:
             q = []
-            nxt = [lv for lv, _ in LEVELS if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
+            nxt = [lv for lv in self.keys() if st.lv(lv)["btc"] in ("waiting", "placed", "placing")]
             if nxt:
                 q.append(T("s_next", n=self.num(nxt[0]), price=money(self.px(nxt[0])), pct=pct(100 * (self.px(nxt[0]) / btc - 1))))
             q.append(T("s_disarm", disarm=money(self.disarm_px())) if st.d["armed"] else
@@ -2406,7 +2423,7 @@ class Bot:
         if len(passed) == len(waiting):              # under the whole ladder
             now, below = [waiting[-1]], waiting[:-1]
             top = self.base_px(LEVELS[0][0])
-            shape = [self.base_px(lv) / top for lv, _ in LEVELS]
+            shape = [self.base_px(lv) / top for lv in self.keys()]
             for k, lv in enumerate(below, start=1):
                 re_px[str(lv)] = round(btc * shape[k], 1)
         else:
@@ -2543,7 +2560,7 @@ class Bot:
     def resize(self):
         st, ex = self.st, self.ex
         plan, alloc = self.plan_now()
-        grow = [(lv, alloc[lv]) for lv, _ in LEVELS if st.lv(lv)["btc"] == "placed" and lv in alloc
+        grow = [(lv, alloc[lv]) for lv in self.keys() if st.lv(lv)["btc"] == "placed" and lv in alloc
                 and alloc[lv] > st.lv(lv).get("alloc", 0) * 1.05 and alloc[lv] - st.lv(lv).get("alloc", 0) >= 10]
         if not grow:
             return
@@ -2763,7 +2780,7 @@ class Bot:
             st.d["rid"] = 0
             st.save()
             return
-        lvs = [lv for lv, _ in LEVELS if st.lv(lv)["alts"] == "done"
+        lvs = [lv for lv in self.any_keys() if st.lv(lv)["alts"] == "done"
                and any(c in st.lv(lv).get("alt_done", {}) for c in bad)]
         btc = ex.ticker("BTC-USDT")[0]
         fail = self.cancel_open()
@@ -2822,7 +2839,7 @@ class Bot:
         st = self.st
         if st.d.get("paused") or not st.d.get("armed") or not btc:
             return 60
-        near = any(st.lv(lv)["btc"] == "placed" and btc <= self.px(lv) * 1.005 for lv, _ in LEVELS)
+        near = any(st.lv(lv)["btc"] == "placed" and btc <= self.px(lv) * 1.005 for lv in self.keys())
         return 10 if near else 60
 
     def cash_check(self):
@@ -2831,11 +2848,11 @@ class Bot:
         st = self.st
         if st.d.get("selling") or st.d.get("switching") or st.d.get("part_selling") or any(
                 st.lv(lv).get("btc") in ("placing", "buying") or st.lv(lv).get("alts") == "in progress"
-                for lv, _ in LEVELS):
+                for lv in self.any_keys()):
             return                                       # a buy is half-way: its fill is not recorded yet
         if st.d.get("paused") and (st.d.get("armed") or any(
                 st.lv(lv).get("btc") in ("placing", "placed") or st.lv(lv).get("alts") in ("in progress", "buying")
-                for lv, _ in LEVELS)):
+                for lv in self.any_keys())):
             return                                       # paused with open orders: a fill is not recorded yet
         v = self.ex.usdt_total()
         if v is None:
@@ -2845,7 +2862,7 @@ class Bot:
             st.d["cash_ref"], st.d["cash_flow"] = v, 0.0
             st.save()
             return
-        exp = ref + flow - sum(st.lv(lv).get("part_cost", 0.0) for lv, _ in LEVELS
+        exp = ref + flow - sum(st.lv(lv).get("part_cost", 0.0) for lv in self.any_keys()
                                if st.lv(lv).get("btc") == "placed")      # partly filled limits (USDT already gone)
         diff = v - exp
         if abs(diff) < 5:
@@ -2988,13 +3005,13 @@ class Bot:
         if self.st.d.pop("switching", None):
             self.st.save()
             self.tg.send(T("switch_broken"))
-        for lv, _ in LEVELS:
+        for lv in self.any_keys():
             s_ = self.st.lv(lv)
             if s_["btc"] == "placing" and s_.get("btc_id"):  # restart while sending a limit: ask OKX what happened
                 state, _, _ = self.ex.limit_state("BTC-USDT", s_["btc_id"], None)
                 s_["btc"] = "waiting" if state == "missing" else "placed"
                 self.st.save()
-        for lv, _ in LEVELS:
+        for lv in self.any_keys():
             if self.st.lv(lv)["btc"] == "buying":           # restart during the Plan B instant buy: same client ids,
                 self.instant_buy(lv)                       # so OKX returns the order already sent - no double buy
         if self.st.d.get("paused"):
@@ -3926,8 +3943,11 @@ def selftest():
     print()
     print(bot.summary(48000))
     # Plan A on its own prices (40,999 .. 38,610) and weights (15/20/20/20/25); Plan B keeps the original ones
-    assert a_prices() == [40999, 40650, 40050, 39300, 38610] and a_weights() == [0.25, 0.20, 0.15, 0.15, 0.25]
+    assert a_prices() == [40999, 40650, 40050, 39300, 38610, 36410]
+    assert a_weights() == [0.25, 0.20, 0.15, 0.10, 0.15, 0.15]
     assert a_prices("1,2,3,4,5") == a_prices() and a_weights("50,50") == a_weights(), "bad settings -> defaults"
+    assert a_prices("41000,40600,40000,39000,38600") == [41000, 40600, 40000, 39000, 38600], "5 levels still allowed"
+    assert a_weights(None, 5) == [0.25, 0.20, 0.15, 0.15, 0.25] and a_weights("20,20,20,20,20", 6) == a_weights()
     eA, sA, bA, outA = fresh("sA42.json", 2000.0)
     bA.a_prices, bA.a_w = a_prices(), a_weights()
     assert abs(bA.arm_px() - 40999 * 55000 / 53400) < 0.1 and abs(bA.disarm_px() - 40999 * 65000 / 53400) < 0.1
@@ -3935,18 +3955,21 @@ def selftest():
     assert not sA.d["armed"], "Plan A must wait for ~42.2k"
     eA.px["BTC"] = 42000.0; bA.tick(42000)
     assert sA.d["armed"]
-    for (lv, w), want in zip(LEVELS, [40999, 40650, 40050, 39300, 38610]):
+    assert bA.keys() == ALL_KEYS and len(bA.keys()) == 6
+    for lv, want in zip(bA.keys(), [40999, 40650, 40050, 39300, 38610, 36410]):
         assert eA.paper_limits[sA.lv(lv)["btc_id"]][1] == want, (lv, eA.paper_limits[sA.lv(lv)["btc_id"]])
-    assert abs(sA.lv(53400)["alloc"] - 500) < 1 and abs(sA.lv(49200)["alloc"] - 500) < 1, [sA.lv(l)["alloc"] for l, _ in LEVELS]
+    assert [round(sA.lv(l)["alloc"]) for l in bA.keys()] == [500, 400, 300, 200, 300, 300]
+    assert bA.lvname(48300).startswith("6 (") and "36,410" in bA.lvname(48300)
     assert bA.lvname(52600).startswith("2 (") and "40,650" in bA.lvname(52600)
     bA.switch_to_b(42000)
-    assert bA.px(52600) == round(42000 * 52600 / 53400, 1)
+    assert bA.px(52600) == round(42000 * 52600 / 53400, 1) and len(bA.keys()) == 5, "Plan B keeps 5 levels"
+    assert not any(str(k) in sA.d["levels"] and sA.lv(k)["btc"] == "placed" for k in EXTRA_KEYS), "level 6 cancelled"
     assert abs(sA.lv(52600)["alloc"] / sA.lv(49200)["alloc"] - 0.5) < 0.01, "Plan B keeps 10/15/20/25/30"
     # REVIEW 8 Dec: new ladder under the whole plan, a level fills there, then BTC rises past the cancel price
     e8, s8, b8, out8 = fresh("s8.json", 2000.0)
     b8.a_prices, b8.a_w = a_prices(), a_weights()
     e8.px["BTC"] = 34000.0; b8.tick(34000); b8.tick(34000)
-    assert s8.lv(49200)["btc"] == "filled" and abs(s8.lv(49200)["px_at"] - 34000) < 200
+    assert s8.lv(48300)["btc"] == "filled" and abs(s8.lv(48300)["px_at"] - 34000) < 200
     p1 = b8.px(53400)
     assert p1 == round(34000 * 40650 / 40999, 1), p1
     e8.px["BTC"] = p1 - 50; b8.tick(p1 - 50); b8.tick(p1 - 50)
@@ -4005,8 +4028,9 @@ def selftest():
     eZ.px["BTC"] = 43400.0; bZ.tick(43400); bZ.near_check(43400); bZ.near_check(43300)
     assert sum("اقترب سعر" in t for t in outZ) == 1, "one near alert under 43,494"
     eZ.px["BTC"] = 42000.0; bZ.tick(42000)
-    assert sZ.d["armed"] and [eZ.paper_limits[sZ.lv(lv)["btc_id"]][1] for lv, _ in LEVELS] == [40999, 40650, 40050, 39300, 38610]
-    assert [round(sZ.lv(lv)["alloc"]) for lv, _ in LEVELS] == [750, 600, 450, 450, 750]
+    assert sZ.d["armed"] and [eZ.paper_limits[sZ.lv(lv)["btc_id"]][1] for lv in bZ.keys()] == \
+        [40999, 40650, 40050, 39300, 38610, 36410]
+    assert [round(sZ.lv(lv)["alloc"]) for lv in bZ.keys()] == [750, 600, 450, 300, 450, 450]
     bZ.switch_to_b(42000)
     assert bZ.is_b() and sZ.lv(53400)["btc"] == "filled" and bZ.px(52600) == round(42000 * 52600 / 53400, 1)
     eZ.px["BTC"] = 41000.0; bZ.tick(41000); bZ.tick(41000)
@@ -4031,7 +4055,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 40,999-38,610 with 25/20/15/15/25 (Plan B unchanged), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only, E2E 18 Dec (near, arm, B, back to A catch-up, partial, sell-all, history)")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 6 levels 40,999-36,410 with 25/20/15/10/15/15 (Plan B unchanged, 5 levels), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only, E2E 18 Dec (near, arm, B, back to A catch-up, partial, sell-all, history)")
 
 
 if __name__ == "__main__":
