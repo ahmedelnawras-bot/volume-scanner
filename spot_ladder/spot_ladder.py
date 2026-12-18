@@ -374,6 +374,8 @@ TXT = {
     "fut_ok_rule": "يصلك تذكير منفصل مع ملخص الصباح والمساء فقط عندما يتجاوز الرصيد {at}، لتحويل ثلثي ما فوق {base} إلى spoot.",
     "fut_not_main": "المفتاح من حساب فرعي، والفيوتشر في الحساب الرئيسي",
     "fut_l": "📈 رصيد الفيوتشر {eq} · {tail}",
+    "fut_l_head": "📈 رصيد الفيوتشر: {eq}",
+    "fut_l_tail": "↪️ {tail}",
     "fut_l_move": "حوّل {two} إلى spoot",
     "fut_l_above": "فوق الألف بـ {x}",
     "fut_l_below": "تحت الألف بـ {x}",
@@ -2023,7 +2025,7 @@ class Bot:
             tail = TXT["fut_l_above"].format(x=iso(money(ex_)))
         else:
             tail = TXT["fut_l_below"].format(x=iso(money(-ex_)))
-        return T("fut_l", eq=money(eq), tail=tail)
+        return "\n".join([B(T("fut_l_head", eq=money(eq))), I(T("fut_l_tail", tail=tail))])
 
     def fut_positions(self, since_ms):
         """Closed futures positions (main account) whose last update is at or after since_ms, newest first."""
@@ -2306,7 +2308,7 @@ class Bot:
             out.append(I(T("mode_paper")))
         out += [I(x) for x in foot]
         if got.get("_fut") is not None:                  # futures balance right above the time line
-            out.append(self.fut_line(got["_fut"]))
+            out += ["", self.fut_line(got["_fut"])]          # own bold block, set apart from the notes
         out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
         out += self.watch_lines(getattr(self, "watch_cfg", []), detail=True)   # watch-only coins: always last
         return "\n".join(x for x in out if x is not None)
