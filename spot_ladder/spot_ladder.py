@@ -233,6 +233,8 @@ TXT = {
     "s_slots_legend": "● اشتُريت في المستوى   ○ لم يُنفَّذ بعد   ◐ بانتظار الشراء   ✕ استُبعدت",
     "s_usdt": "🏦 USDT · المتاح {free} · المحجوز في الأوامر {frozen}",
     "s_details": "📋 التفاصيل",
+    "split_head": "🪙 توزيع كل مستوى على العملات",
+    "split_line": "المستوى {n} ({pct} · {amount}): {coins}",
     "s_avg": "• {coin} | متوسط سجل البوت (شامل الرسوم) {avg}",
     "s_acct": "• في الحساب: {coin} {qty} ≈ {amount}",
     "halt_confirm": "هل تريد إيقاف الخطة وإلغاء أوامر الشراء المفتوحة؟",
@@ -441,6 +443,10 @@ TXT = {
     "watch_line": "👀 {coin} {price} · أقرب مستوى {level} ({dist})",
     "watch_line_low": "👀 {coin} {price} · تحت كل المستويات",
     "watch_line_na": "👀 {coin} · السعر غير متاح الآن",
+    "watch_d_head": "👀 {coin} {price}",
+    "watch_d_below": "  ⬇️ تحت: {levels}",
+    "watch_d_none_below": "  ⬇️ تحت: السعر تحت كل المستويات",
+    "watch_d_above": "  ⬆️ اتلمست: {levels} · فاضل {left} من {total} مستويات",
     "watch_near": "👀 {coin} قرّب من مستوى {level}: السعر الآن {price} ({dist}). للمتابعة فقط، البوت لا يشتري.",
     "watch_hit": "🎯 {coin} وصل مستوى {level}: السعر الآن {price}.{next} للمتابعة فقط، البوت لا يشتري.",
     "watch_next": " المستوى التالي {level}.",
@@ -2211,9 +2217,10 @@ class Bot:
         show_plan = max(plan - self.round_base(), self.min_plan)
         lvl_details = []
         icons = {"waiting": "⏳", "placed": "📌", "placing": "📌", "buying": "⚡", "filled": "✅", "filled (partial)": "🟡"}
-        rows = []
+        rows, lvl_amt = [], []
         for lv, p in self.lvls():
             s_ = st.lv(lv)
+            lvl_amt.append((lv, p, s_.get("alloc") or p * show_plan))
             b, a = s_["btc"], s_["alts"]
             skipped = s_.get("skipped", [])
             if b.startswith("filled") and a == "done":
@@ -2238,6 +2245,11 @@ class Bot:
         levels_block = ["", B(T("levels_head")), "\n".join(rows)]
         held = [(c, f) for c, f in st.d["fills"].items() if f["qty"] > 0]
         details = [T("s_avg", coin=c, avg=pfmt(f["cost"] / f["qty"])) for c, f in held]
+        if not held and spent < 0.5:                 # nothing bought yet: how each level's money is split
+            details += [B(T("split_head"))]
+            for lv, p, amt in lvl_amt:
+                coins = " · ".join(f"{iso(c)} {money(amt * w)}" for c, w in [("BTC", BTC_W)] + ALTS)
+                details.append(T("split_line", n=self.num(lv), pct=pct(100 * p, False), amount=money(amt), coins=coins))
         pf = self.pf_rows(got)                                   # live: OKX balances + OKX average cost
         if pf:
             rows = []
@@ -2296,7 +2308,7 @@ class Bot:
         if got.get("_fut") is not None:                  # futures balance right above the time line
             out.append(self.fut_line(got["_fut"]))
         out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
-        out += self.watch_lines(getattr(self, "watch_cfg", []))     # watch-only coins: always the last line
+        out += self.watch_lines(getattr(self, "watch_cfg", []), detail=True)   # watch-only coins: always last
         return "\n".join(x for x in out if x is not None)
 
     def btc_line(self, btc):
@@ -2379,8 +2391,9 @@ class Bot:
                                    dist=pct((lv / px - 1) * 100)))
             st.save()
 
-    def watch_lines(self, watch):
-        """One line per watched coin for the bottom of the panel / summary - always shown (fresh price)."""
+    def watch_lines(self, watch, detail=False):
+        """Lines per watched coin for the bottom of the panel (1 line) / summary (detail: price, levels below with
+        distance, levels already touched, how many left) - always shown (fresh price)."""
         out = []
         for coin, levels in watch:
             px = self.watch_px(coin)
@@ -2388,9 +2401,17 @@ class Bot:
                 out.append(T("watch_line_na", coin=wname(coin)))
                 continue
             below = [lv for lv in levels if lv < px]
-            out.append(T("watch_line", coin=wname(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
-                         dist=pct((below[0] / px - 1) * 100)) if below else
-                       T("watch_line_low", coin=wname(coin), price=pfmt(px) + "$"))
+            if not detail:
+                out.append(T("watch_line", coin=wname(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
+                             dist=pct((below[0] / px - 1) * 100)) if below else
+                           T("watch_line_low", coin=wname(coin), price=pfmt(px) + "$"))
+                continue
+            above = [lv for lv in levels if lv >= px]
+            out.append(T("watch_d_head", coin=wname(coin), price=pfmt(px) + "$"))
+            out.append(T("watch_d_below", levels=" · ".join(
+                f"{iso(pfmt(lv))} ({pct((lv / px - 1) * 100)})" for lv in below)) if below else T("watch_d_none_below"))
+            out.append(T("watch_d_above", levels=" · ".join(iso(pfmt(lv)) for lv in above) if above else "—",
+                         left=len(below), total=len(levels)))
         return out
 
     def once_alert(self, key, text):
@@ -4010,15 +4031,28 @@ def selftest():
     assert len(outW) == n0 + 3 and "وصل" in outW[-1], "alerts again after +5%"
     assert len(eW.iocs) == iocs0 and not eW.paper_limits.get("XANT"), "watch never buys"
     assert any("XANT" in l and "97.20" in l for l in bW.watch_lines(bW.watch_cfg))
-    assert bW.summary(110.0).rstrip().splitlines()[-1].count("XANT") == 1, "xANT is the summary's last line"
+    tail = bW.summary(110.0).rstrip().splitlines()[-3:]
+    assert "XANT" in tail[0] and "تحت" in tail[1] and "اتلمست" in tail[2] and "110.60" in tail[2], tail
+    clean = [re.sub("[\u200e\u200f]", "", x) for x in tail]
+    assert "97.20 (-11.6%)" in clean[1] and "فاضل 4 من 5" in clean[2], clean
     assert "XANT" in bW.panel()[0].rstrip().splitlines()[-1], "xANT is the panel's last line"
     assert "غير متاح" in bW.watch_lines([("NOPE", [1.0])])[0], "shown even without a price"
     eW.px["XNVDA"] = 127.9; bW.watch_cfg = watch_list(); n1 = len(outW)
     eW.px["XNVDA"] = 125.0; bW.watch_check(bW.watch_cfg)
     assert len(outW) == n1 + 1 and "XNVDA (NVIDIA)" in outW[-1] and "123.50" in outW[-1], "own message per stock"
-    last2 = bW.summary(110.0).rstrip().splitlines()[-2:]
-    assert "XANT (Anthropic)" in last2[0] and "XNVDA (NVIDIA)" in last2[1], last2
+    last6 = bW.summary(110.0).rstrip().splitlines()[-6:]
+    assert "XANT (Anthropic)" in last6[0] and "XNVDA (NVIDIA)" in last6[3] and "123.50" in last6[4], last6
+    pl = bW.panel()[0].rstrip().splitlines()[-2:]
+    assert "XANT" in pl[0] and "XNVDA" in pl[1], "panel keeps one line per stock"
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
+    # nothing bought yet: the folded details show how each level's money is split over the coins
+    eS, sS, bS, outS = fresh("sSplit18.json", 2000.0)
+    bS.a_prices, bS.a_w = a_prices(), a_weights()
+    sm = bS.summary(45000)
+    sm0 = re.sub("[\u200e\u200f]", "", sm)
+    assert "توزيع كل مستوى" in sm0 and "(25% · 500$)" in sm0 and "BTC 150$" in sm0, [l for l in sm0.splitlines() if "توزيع" in l or "المستوى" in l]
+    eS.px["BTC"] = 42000.0; bS.tick(42000); eS.px["BTC"] = 40900.0; bS.tick(40900); bS.tick(40900)
+    assert sS.d["spent"] > 0 and "توزيع كل مستوى" not in bS.summary(40900), "gone after the first buy"
     # REVIEW 18 Dec: end-to-end on the 40,999 ladder - near alert, arm, Plan B, back to A under two levels
     # (catch-up at market), partial sell, sell-all, history
     eZ, sZ, bZ, outZ = fresh("sZ.json", 3000.0)
@@ -4055,7 +4089,7 @@ def selftest():
           "PLAN SIZE: under 500 no orders, 1,000 -> 100 at level 1, +2,000 later -> open limits resized at the same "
           "prices over the remaining levels, 10,000 -> capped at 4,000, 500 -> all levels and alts filled, "
           "PLAN B: instant first level + alts, scaled limits, no recompute on 2nd press, +18% cancel / re-place, "
-          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 6 levels 40,999-36,410 with 25/20/15/10/15/15 (Plan B unchanged, 5 levels), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only, E2E 18 Dec (near, arm, B, back to A catch-up, partial, sell-all, history)")
+          "PARTIAL SELL + RESERVE, WEEKLY FUTURES REPORT, REVIEW: no false cash alerts (partial fill / half-way buy), ids survive state loss, resume after long downtime, UNIQUE IDS per round + old-order guard + one-time phantom-alt repair, LEDGER: buys/sells/plan switches logged, outside USDT change told once after 2 reads, /history + CSV, back to A, switch after a Plan A fill (no double alts), unconfirmed cancel stops the switch, PLAN A 6 levels 40,999-36,410 with 25/20/15/10/15/15 (Plan B unchanged, 5 levels), LATE MONEY: passed levels bought at market, under the whole ladder -> nearest now + new ladder below, REVIEW 8 Dec: cancel keeps prices, B resume under ladder, cap 7,000, WATCH xANT alerts only, E2E 18 Dec (near, arm, B, back to A catch-up, partial, sell-all, history), coin split in details until the first buy, detailed watch block")
 
 
 if __name__ == "__main__":
