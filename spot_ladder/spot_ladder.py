@@ -447,6 +447,16 @@ TXT = {
     "watch_line_low": "👀 {coin} {price} · تحت كل المستويات",
     "watch_line_na": "👀 {coin} · السعر غير متاح الآن",
     "watch_d_head": "👀 {coin} {price}",
+    "watch_msg_head": "👀 متابعة الأسهم",
+    "watch_msg_sub": "تنبيهات فقط · البوت لا يشتري · الشراء يدوي",
+    "watch_b_head": "👀 {name} · {sym}",
+    "watch_b_hit": "✅ {level}   اتلمس",
+    "watch_b_now": "▶️ الآن {price}",
+    "watch_b_wait": "⏳ {level}   ‹{dist}›",
+    "watch_b_count": "📊 اتلمس {hit} من {total}",
+    "watch_p_line": "👀 {name} {price} · {dots} · {near}",
+    "watch_p_near": "أقرب {level} ({dist})",
+    "watch_p_low": "تحت كل المستويات",
     "watch_d_below": "  ⬇️ تحت: {levels}",
     "watch_d_none_below": "  ⬇️ تحت: السعر تحت كل المستويات",
     "watch_d_above": "  ⬆️ اتلمست: {levels} · فاضل {left} من {total} مستويات",
@@ -2311,7 +2321,6 @@ class Bot:
         if got.get("_fut") is not None:                  # futures balance right above the time line
             out += ["", self.fut_line(got["_fut"])]          # own bold block, set apart from the notes
         out.append(I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M"))))
-        out += self.watch_lines(getattr(self, "watch_cfg", []), detail=True)   # watch-only coins: always last
         return "\n".join(x for x in out if x is not None)
 
     def btc_line(self, btc):
@@ -2394,27 +2403,49 @@ class Bot:
                                    dist=pct((lv / px - 1) * 100)))
             st.save()
 
+    def watch_msg(self):
+        """The watch-only stocks as their own message, sent right after the summary (None = nothing watched)."""
+        boxes = self.watch_lines(getattr(self, "watch_cfg", []), detail=True)
+        if not boxes:
+            return None
+        return "\n".join([B(T("watch_msg_head")), I(T("watch_msg_sub")), ""] + boxes +
+                         [I(T("updated", time=cairo_dt().strftime("%d/%m %H:%M")))])
+
+    def send_watch(self):
+        try:
+            m = self.watch_msg()
+        except Exception as e:                       # never let the watch block a summary
+            log(f"watch message error: {e}")
+            return
+        if m:
+            self.tg.send(m)
+
     def watch_lines(self, watch, detail=False):
-        """Lines per watched coin for the bottom of the panel (1 line) / summary (detail: price, levels below with
-        distance, levels already touched, how many left) - always shown (fresh price)."""
+        """Watch-only coins, always shown with a fresh price.
+        panel (detail=False): one line each - name, price, dots for touched levels, nearest level below.
+        summary (detail=True): one open box each - levels high to low, touched ✅, the price ▶️ in its place,
+        the rest ⏳ with the distance, and how many were touched."""
         out = []
         for coin, levels in watch:
+            name = WATCH_NAMES.get(coin, coin)
             px = self.watch_px(coin)
             if px is None:
                 out.append(T("watch_line_na", coin=wname(coin)))
                 continue
+            above = [lv for lv in levels if lv >= px]           # the price is under these: touched
             below = [lv for lv in levels if lv < px]
             if not detail:
-                out.append(T("watch_line", coin=wname(coin), price=pfmt(px) + "$", level=pfmt(below[0]) + "$",
-                             dist=pct((below[0] / px - 1) * 100)) if below else
-                           T("watch_line_low", coin=wname(coin), price=pfmt(px) + "$"))
+                dots = "●" * len(above) + "○" * len(below)
+                out.append(T("watch_p_line", name=iso(name), price=pfmt(px) + "$", dots=dots,
+                             near=T("watch_p_near", level=iso(pfmt(below[0])), dist=pct((below[0] / px - 1) * 100))
+                             if below else T("watch_p_low")))
                 continue
-            above = [lv for lv in levels if lv >= px]
-            out.append(T("watch_d_head", coin=wname(coin), price=pfmt(px) + "$"))
-            out.append(T("watch_d_below", levels=" · ".join(
-                f"{iso(pfmt(lv))} ({pct((lv / px - 1) * 100)})" for lv in below)) if below else T("watch_d_none_below"))
-            out.append(T("watch_d_above", levels=" · ".join(iso(pfmt(lv)) for lv in above) if above else "—",
-                         left=len(below), total=len(levels)))
+            box = [B(T("watch_b_head", name=iso(name), sym=iso(coin[0].lower() + coin[1:])))]
+            box += [T("watch_b_hit", level=iso(pfmt(lv))) for lv in above]
+            box.append(B(T("watch_b_now", price=iso(pfmt(px) + "$"))))
+            box += [T("watch_b_wait", level=iso(pfmt(lv)), dist=pct((lv / px - 1) * 100)) for lv in below]
+            box.append(T("watch_b_count", hit=len(above), total=len(levels)))
+            out.append("<blockquote>" + "\n".join(box) + "</blockquote>")
         return out
 
     def once_alert(self, key, text):
@@ -3111,6 +3142,7 @@ def main():
     bot.fut_setup()                                   # optional: read-only key of the main (futures) account -
                                                       # before the start summary, so it shows the futures line too
     tg.send(bot.summary(ex.ticker("BTC-USDT")[0], foot=foot))
+    bot.send_watch()                                  # watched stocks: their own message, right after
     # was the bot down? (last heartbeat saved in the state)
     now_ts = time.time()
     last_alive = st.d.get("alive")
@@ -3211,6 +3243,7 @@ def main():
                     tg.send(T("h_csv_fail"))
             elif cmd in ("/status", "/start"):
                 tg.send(bot.summary(ex.ticker("BTC-USDT")[0]))
+                bot.send_watch()
             elif cmd == "/planb" and bot.is_b():           # Plan B again: a new ladder from the current price
                 p_now = ex.ticker("BTC-USDT")[0]
                 old = st.d["b_start"]
@@ -3376,6 +3409,7 @@ def main():
                     sent[key] = day
                     st.save()
                     tg.send(text)
+                    bot.send_watch()                     # watched stocks, right after the summary
                     bot.fut_reminder()                   # separate message, morning and evening only
             if t.weekday() == 4 and t.hour >= 20 and st.d.get("fut_week_sent") != day and getattr(bot, "fut", None):
                 st.d["fut_week_sent"] = day              # Friday, with the evening summary: weekly futures report
@@ -4034,24 +4068,26 @@ def selftest():
     eW.px["XANT"] = 117.0; bW.watch_check(bW.watch_cfg); eW.px["XANT"] = 110.0; bW.watch_check(bW.watch_cfg)
     assert len(outW) == n0 + 3 and "وصل" in outW[-1], "alerts again after +5%"
     assert len(eW.iocs) == iocs0 and not eW.paper_limits.get("XANT"), "watch never buys"
-    assert any("XANT" in l and "97.20" in l for l in bW.watch_lines(bW.watch_cfg))
-    tail = bW.summary(110.0).rstrip().splitlines()[-3:]
-    assert "XANT" in tail[0] and "تحت" in tail[1] and "اتلمست" in tail[2] and "110.60" in tail[2], tail
-    clean = [re.sub("[\u200e\u200f]", "", x) for x in tail]
-    assert "97.20 (-11.6%)" in clean[1] and "فاضل 4 من 5" in clean[2], clean
-    assert "XANT" in bW.panel()[0].rstrip().splitlines()[-1], "xANT is the panel's last line"
+    def nob(x):
+        return re.sub("<[^>]+>|[\u200e\u200f]", "", x)
+    box = nob(bW.watch_lines(bW.watch_cfg, detail=True)[0]).splitlines()     # XANT at 110.00
+    assert box[0] == "👀 Anthropic · xANT" and box[1].startswith("✅ 110.60") and box[2] == "▶️ الآن 110.00$", box
+    assert box[3] == "⏳ 97.20   ‹-11.6%›" and box[-1] == "📊 اتلمس 1 من 5" and len(box) == 8, box
+    assert "xANT" not in nob(bW.summary(110.0)), "watch is no longer in the summary"
+    wm = nob(bW.watch_msg())
+    assert wm.startswith("👀 متابعة الأسهم") and "📊 اتلمس 1 من 5" in wm and "آخر تحديث" in wm.rstrip().splitlines()[-1]
+    n2 = len(outW); bW.send_watch(); assert len(outW) == n2 + 1 and "متابعة الأسهم" in outW[-1]
+    assert nob(bW.panel()[0]).rstrip().splitlines()[-1].startswith("👀 Anthropic 110.00$ · ●○○○○ · أقرب 97.20")
     assert "غير متاح" in bW.watch_lines([("NOPE", [1.0])])[0], "shown even without a price"
     eW.px["XNVDA"] = 127.9; eW.px["XSPCX"] = 150.3; bW.watch_cfg = watch_list()[:2]; n1 = len(outW)
     eW.px["XNVDA"] = 125.0; bW.watch_check(bW.watch_cfg)
     assert len(outW) == n1 + 1 and "XNVDA (NVIDIA)" in outW[-1] and "123.50" in outW[-1], "own message per stock"
-    last6 = bW.summary(110.0).rstrip().splitlines()[-6:]
-    assert "XANT (Anthropic)" in last6[0] and "XNVDA (NVIDIA)" in last6[3] and "123.50" in last6[4], last6
     bW.watch_cfg = watch_list(); eW.px["XSPCX"] = 142.0; bW.watch_check(bW.watch_cfg)
     assert "XSPCX (SpaceX)" in outW[-1] and "140.00" in outW[-1], outW[-1]
-    assert "XSPCX (SpaceX)" in bW.summary(110.0).rstrip().splitlines()[-3]
-    bW.watch_cfg = watch_list()[:2]
-    pl = bW.panel()[0].rstrip().splitlines()[-2:]
-    assert "XANT" in pl[0] and "XNVDA" in pl[1], "panel keeps one line per stock"
+    tail = nob(bW.watch_msg())
+    assert tail.index("Anthropic · xANT") < tail.index("NVIDIA · xNVDA") < tail.index("SpaceX · xSPCX")
+    pl = nob(bW.panel()[0]).rstrip().splitlines()[-3:]
+    assert "Anthropic" in pl[0] and "NVIDIA" in pl[1] and "SpaceX" in pl[2], "panel keeps one line per stock"
     bW.watch_cfg = bW.watch_cfg + [("NOPE", [1.0])]; bW.watch_check(bW.watch_cfg)      # unknown pair: skipped quietly
     # nothing bought yet: the folded details show how each level's money is split over the coins
     eS, sS, bS, outS = fresh("sSplit18.json", 2000.0)
